@@ -6,8 +6,8 @@
 ## Table of contents
 
 1. [What is Sky Healthcare?](#1-what-is-sky-healthcare)
-2. [Who uses it and what roles exist](#2-who-uses-it-and-what-roles-exist)
-3. [Getting around the interface](#3-getting-around-the-interface)
+2. [Roles](#2-roles)
+3. [Getting around the app](#3-getting-around-the-app)
 4. [Dashboard (Overview)](#4-dashboard-overview)
 5. [Patient management](#5-patient-management)
    - 5.1 [Search for a patient](#51-search-for-a-patient)
@@ -28,30 +28,39 @@
 
 ## 1. What is Sky Healthcare?
 
-Sky Healthcare is a clinical interface for small health facilities — clinics and health centres. It sits on top of Frappe Healthcare and ERPNext, so all patient records and stock movements are stored in those systems. The interface itself hides the complexity: each routine task fits on one screen.
+Sky Healthcare is an application for small health facilities — clinics and health centres. It covers everything staff need for daily work: registering patients, recording consultations and treatments, and managing the stock of medicines and consumables.
 
 Key things to know:
 
-- Every record you create here (patient, treatment, stock receipt) is a standard document visible to administrators in Frappe Desk and in standard reports.
-- Stock always moves out of the batch that expires first (FEFO — first expiry, first out). You cannot dispense from an expired batch.
-- Saving a treatment automatically reduces the stock. If stock is insufficient, the save is refused and the system suggests creating a medical request.
+- Stock always moves out of the batch that expires first. You cannot dispense from an expired batch.
+- Saving a treatment automatically reduces the stock. If stock is insufficient, the save is refused and the app suggests creating a medical request.
 
 ---
 
-## 2. Who uses it and what roles exist
+## 2. Roles
 
-| Role | Main tasks |
-|------|-----------|
-| **Reception** | Search for and register patients |
-| **Doctor / Nurse** | Record treatments, dispense medicines |
-| **Stock manager** | Add stock, approve medical requests, give out damaged or expired stock |
-| **Administrator** | Configure treatment types, manage staff accounts |
+Sky Healthcare has two roles: **Staff** and **Administrator**.
+
+### Staff
+Covers doctors, nurses, and reception. A Staff member can:
+- Register and search for patients
+- Record treatments and dispense medicines
+- Add stock and record stock receipts
+- Create and view medical requests
+- View reports
+
+### Administrator
+Covers clinic managers. An Administrator can do everything a Staff member can, plus:
+- Approve or reject medical requests
+- Give out stock for non-patient reasons (damaged, expired, adjustment)
+- Create and edit treatment types
+- Add and manage staff accounts
 
 ---
 
-## 3. Getting around the interface
+## 3. Getting around the app
 
-The left sidebar has two sections:
+The left sidebar has three sections:
 
 **Stock**
 - Dashboard
@@ -240,9 +249,9 @@ Each card shows the treatment name, description, the medicines it uses with quan
 
 Staff records link a person's name and role to their login account.
 
-![Staff screen showing three staff cards with roles and last seen dates](images/staff.png)
+![Staff screen showing staff cards with roles and last seen dates](images/staff.png)
 
-Each card shows the staff member's name, email, role (Administrator or Staff), and when they last logged in.
+Each card shows the staff member's name, role (Administrator or Staff), and when they last logged in.
 
 **To add a staff member:**
 1. Click **+ Add a person**.
@@ -282,22 +291,22 @@ The person receives login credentials and can access the app according to their 
 ## 9. Frequently asked questions
 
 **Can I undo a submitted stock movement?**
-Submissions are reversible by an administrator in Frappe Desk. Contact your site administrator.
+Submissions are reversible by an administrator. Contact your administrator.
 
 **What happens if I try to record a treatment with insufficient stock?**
 The save is refused with a message indicating which medicine is short. Create a medical request, wait for the stock to be received, then retry the treatment.
 
 **Why does the system pick a specific batch instead of letting me choose?**
-The system always uses the batch that expires first (FEFO). This minimises waste and prevents expired medicines from being given to patients.
+The system always uses the batch that expires first. This minimises waste and prevents expired medicines from being given to patients.
 
 **A medicine shows as expired in the system but the box says it is not. What do I do?**
-Check the expiry date entered when the stock was received. If it was entered incorrectly, an administrator can correct it in Frappe Desk before the batch is used.
+Check the expiry date entered when the stock was received. If it was entered incorrectly, contact your administrator to have it corrected before the batch is used.
 
 **Approving a medical request did not increase the stock. Is that normal?**
 Yes. A request is an order, not a receipt. Stock only goes up when the delivery physically arrives and someone records it with **Add stock** in the Medicines screen.
 
-**Who can access Frappe Desk?**
-Only administrators. All routine tasks for clinic staff are available within the Sky Healthcare interface.
+**Who is an Administrator?**
+An Administrator manages the app settings, staff accounts, and stock operations. All routine tasks for clinic staff are available within Sky Healthcare.
 
 ---
 
