@@ -23,6 +23,7 @@
    - 7.2 [Staff](#72-staff)
 8. [Complete workflow examples](#8-complete-workflow-examples)
 9. [Frequently asked questions](#9-frequently-asked-questions)
+10. [Mobile and tablet views](#10-mobile-and-tablet-views)
 
 ---
 
@@ -307,6 +308,24 @@ Yes. A request is an order, not a receipt. Stock only goes up when the delivery 
 
 **Who is an Administrator?**
 An Administrator manages the app settings, staff accounts, and stock operations. All routine tasks for clinic staff are available within Sky Healthcare.
+
+---
+
+## 10. Mobile and tablet views
+
+Sky Healthcare is fully accessible on mobile phones and tablets. The layout adapts to the screen size — the sidebar collapses on smaller screens and the content stacks vertically for easier reading and interaction.
+
+### Phone
+
+![Sky Healthcare on a mobile phone](images/mobile-view.png)
+
+### Tablet / iPad
+
+![Sky Healthcare on a tablet](images/tablet-view.png)
+
+![Sky Healthcare on an iPad — alternative view](images/ipad-view.png)
+
+![Sky Healthcare on an iPad — example screen](images/ipad-view-2.png)
 
 ---
 
