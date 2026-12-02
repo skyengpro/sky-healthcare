@@ -1,5 +1,4 @@
-# Sky Healthcare — User Guide
-
+# Sky Healthcare - User Guide
 
 ---
 
@@ -8,20 +7,20 @@
 1. [What is Sky Healthcare?](#1-what-is-sky-healthcare)
 2. [Roles](#2-roles)
 3. [Getting around the app](#3-getting-around-the-app)
-4. [Dashboard (Overview)](#4-dashboard-overview)
+4. [Dashboard](#4-dashboard)
 5. [Patient management](#5-patient-management)
    - 5.1 [Search for a patient](#51-search-for-a-patient)
    - 5.2 [Register a new patient](#52-register-a-new-patient)
    - 5.3 [Record a treatment](#53-record-a-treatment)
 6. [Stock management](#6-stock-management)
    - 6.1 [Medicines catalogue](#61-medicines-catalogue)
-   - 6.2 [Medical requests (requisitions)](#62-medical-requests-requisitions)
+   - 6.2 [Medical requests](#62-medical-requests)
    - 6.3 [Give out stock](#63-give-out-stock)
    - 6.4 [Reports](#64-reports)
-7. [Settings (managers only)](#7-settings-managers-only)
+7. [Settings](#7-settings)
    - 7.1 [Treatment types](#71-treatment-types)
    - 7.2 [Staff](#72-staff)
-8. [Complete workflow examples](#8-complete-workflow-examples)
+8. [Common workflows](#8-common-workflows)
 9. [Frequently asked questions](#9-frequently-asked-questions)
 10. [Mobile and tablet views](#10-mobile-and-tablet-views)
 
@@ -29,39 +28,43 @@
 
 ## 1. What is Sky Healthcare?
 
-Sky Healthcare is an application for small health facilities — clinics and health centres. It covers everything staff need for daily work: registering patients, recording consultations and treatments, and managing the stock of medicines and consumables.
+Sky Healthcare is a management app built for clinics and small health centres. It brings together everything your team needs day to day: registering patients, recording consultations and treatments, and keeping track of medicines and consumables in stock.
 
-Key things to know:
+A few things worth knowing before you start:
 
-- Stock always moves out of the batch that expires first. You cannot dispense from an expired batch.
-- Saving a treatment automatically reduces the stock. If stock is insufficient, the save is refused and the app suggests creating a medical request.
+- Stock always goes out from the batch that expires first. The app will not let you dispense from an expired batch.
+- When you save a treatment, the stock adjusts automatically. If there is not enough stock, the app will block the save and prompt you to create a medical request.
 
 ---
 
 ## 2. Roles
 
-Sky Healthcare has two roles: **Staff** and **Administrator**.
+There are two roles in Sky Healthcare: **Staff** and **Administrator**.
 
 ### Staff
-Covers doctors, nurses, and reception. A Staff member can:
-- Register and search for patients
-- Record treatments and dispense medicines
-- Add stock and record stock receipts
-- Create and view medical requests
+
+This role covers doctors, nurses, and reception staff. With a Staff account you can:
+
+- Register patients and look them up
+- Record treatments and hand out medicines
+- Receive stock and log stock receipts
+- Create and follow up on medical requests
 - View reports
 
 ### Administrator
-Covers clinic managers. An Administrator can do everything a Staff member can, plus:
+
+This role is for clinic managers. Administrators have everything a Staff member has, and can also:
+
 - Approve or reject medical requests
-- Give out stock for non-patient reasons (damaged, expired, adjustment)
-- Create and edit treatment types
-- Add and manage staff accounts
+- Remove stock for non-patient reasons (damaged items, expired batches, corrections)
+- Set up and edit treatment types
+- Create and manage staff accounts
 
 ---
 
 ## 3. Getting around the app
 
-The left sidebar has three sections:
+The left sidebar is your main navigation. It is split into three sections:
 
 **Stock**
 - Dashboard
@@ -79,24 +82,22 @@ The left sidebar has three sections:
 
 ---
 
-## 4. Dashboard (Overview)
+## 4. Dashboard
 
-The dashboard is the first screen you see after logging in. It gives an instant overview of the facility's status.
+The dashboard is your starting point each time you log in. At a glance it shows you where things stand.
 
-![Dashboard overview showing summary cards and recent consultations](images/dashboard.png)
+![Dashboard showing summary cards and recent consultations](images/dashboard.png)
 
-What you see:
+| Card | What it tells you |
+|------|------------------|
+| **Medicines** | How many medicine types you have and the total units in stock |
+| **To restock** | Medicines that have dropped below their minimum threshold |
+| **Expiring soon** | Batches that are close to their expiry date, flagged if any have already expired |
+| **Patients** | Total patients registered, with how many joined this month |
 
-| Card | What it means |
-|------|--------------|
-| **Medicines** | Total number of medicine types in the catalogue and total units in stock |
-| **To restock** | Medicines below their alert threshold — needs a medical request |
-| **Expiring soon** | Batches expiring within the alert window, with a note if any are already expired |
-| **Patients** | Total registered patients and how many are new this month |
+Below the cards you will find **Recent consultations**, a running list of the latest treatments with the patient name, reason, date, and status.
 
-Below the cards, **Recent consultations** lists the latest treatments recorded, with the patient name, reason, date and status.
-
-The quick-action buttons at the top right let you jump directly to: **Medical request**, **Give out**, **Record a treatment**, or **Add stock**.
+The buttons at the top right are shortcuts: **Medical request**, **Give out**, **Record a treatment**, and **Add stock**.
 
 ---
 
@@ -104,40 +105,40 @@ The quick-action buttons at the top right let you jump directly to: **Medical re
 
 ### 5.1 Search for a patient
 
-1. Go to **Care → Patients**.
+1. Open **Care > Patients**.
 2. Type the patient's name or phone number in the search bar.
-3. Click the patient's row to open their record.
+3. Click their row to open the record.
 
-![Patients list with search bar and 19 registered patients](images/patients.png)
+![Patients list with search bar](images/patients.png)
 
-The list shows each patient's name, sex, age, blood group, phone number, number of treatments, and last visit date. Click **+ Treatment** on any row to record a treatment directly.
+The list shows each patient's name, sex, age, blood group, phone number, number of treatments, and last visit. You can also click **+ Treatment** directly from the list without opening the full record first.
 
-> If no results appear the patient has not been registered yet — click **New patient**.
+> No results? The patient has not been registered yet. Click **New patient** to add them.
 
 ---
 
 ### 5.2 Register a new patient
 
-1. Go to **Care → Patients** and click **New patient**.
-2. Fill in: last name, first name, sex, date of birth, phone number.
-3. Add optional fields as available: blood group, allergies, medical history, emergency contact.
+1. Go to **Care > Patients** and click **New patient**.
+2. Fill in the required fields: last name, first name, sex, date of birth, phone number.
+3. If you have them, add: blood group, allergies, medical history, emergency contact.
 4. Click **Save**.
 
-The patient's record opens immediately after saving.
+The patient's record opens straight away.
 
 ---
 
 ### 5.3 Record a treatment
 
-1. From the Patients list, click **+ Treatment** next to the patient, or open the patient and click **Record a treatment**.
-2. Select the treatment type — the medicines and consumables used by default are pre-filled from the treatment type.
-3. Adjust quantities if needed.
-4. Add the date, time, and any observations.
+1. Find the patient in the list and click **+ Treatment**, or open their record and click **Record a treatment**.
+2. Pick a treatment type. The medicines and consumables for that type fill in automatically.
+3. Adjust the quantities if what was used differs from the default.
+4. Add the date, time, and any notes.
 5. Click **Save**.
 
-**If stock is sufficient:** the treatment is saved and stock decreases automatically, batch by batch (oldest expiry first).
+If the stock is there, the treatment saves and the quantities come off the shelf automatically, oldest batch first.
 
-**If stock is insufficient:** the save is refused. Create a medical request for the missing medicine (see [6.2](#62-medical-requests-requisitions)) and retry once stock has been received.
+If something is missing, the save is blocked. You will see which item is short. Add it to a medical request (see [section 6.2](#62-medical-requests)), then come back and save once the stock has arrived.
 
 ---
 
@@ -145,175 +146,167 @@ The patient's record opens immediately after saving.
 
 ### 6.1 Medicines catalogue
 
-The catalogue is the master list of all medicines and consumables the facility uses.
+This is the full list of everything your facility stocks.
 
-![Medicines catalogue showing 15 medicines with stock levels, expiry and status badges](images/medicines.png)
+![Medicines catalogue with stock levels, expiry dates and status badges](images/medicines.png)
 
-**Filter tabs at the top:** All · Low stock · Out of stock · Expiring soon · Expired · In stock
+Use the filter tabs to narrow the view: All, Low stock, Out of stock, Expiring soon, Expired, In stock.
 
-**Columns:** Medicine name, category and form · Units in stock (with a visual bar) · Nearest expiry date · Location (shelf) · Status badge
+Each row shows the medicine name, category, units in stock, nearest expiry date, shelf location, and status.
 
-**To add a medicine:**
+**To add a new medicine to the catalogue:**
 1. Click **New medicine**.
-2. Fill in: name, category, unit, alert threshold, generic name, therapeutic class, form, strength.
+2. Fill in: name, category, unit of measure, alert threshold, generic name, therapeutic class, form, and strength.
 3. Click **Save**.
 
-**To add stock for an existing medicine:**
-Click **+ Stock** on the medicine row, or use the **Add stock** button in the top right. Fill in: batch number, expiry date, quantity, price paid, then submit.
+**To add stock for a medicine that is already in the catalogue:**
+Click **+ Stock** on the row, or use the **Add stock** button at the top. Enter the batch number, expiry date, quantity, and price paid, then submit.
 
 ---
 
-### 6.2 Medical requests (requisitions)
+### 6.2 Medical requests
 
-A medical request records a need — medicines and quantities to order from the supply point.
+A medical request is how you signal that something needs to be ordered or restocked.
 
-![Medical requests list showing approved and urgent requests](images/medical-requests.png)
+![Medical requests list](images/medical-requests.png)
 
-**Status tabs:** All · Waiting for approval · Approved · Rejected
-
-Requests marked **Urgent** are highlighted in orange. Automatic requests are created by the system when a medicine falls below its alert threshold.
+Requests can have four statuses: Waiting for approval, Approved, Rejected, or All. Urgent requests are flagged in orange. The app also creates requests automatically when a medicine drops below its threshold.
 
 **To create a request:**
 1. Click **+ New request**.
-2. Enter the medicine, quantity needed, and required date.
+2. Choose the medicine, the quantity needed, and the date it is needed by.
 3. Click **Save**.
 
-The request stays in **Waiting for approval** until a manager approves it. Stock only goes up when the delivery arrives and someone records it with **Add stock** — approving a request does not add stock.
+The request sits in **Waiting for approval** until a manager acts on it. Keep in mind: approving a request does not add stock. Stock only goes up when the delivery arrives and someone logs it with **Add stock**.
 
 ---
 
 ### 6.3 Give out stock
 
-Use this screen to remove medicines from stock for reasons other than a patient treatment: damaged stock, expired stock, or other authorised adjustments.
+Use this screen when medicines leave the store for a reason that is not a patient treatment: a damaged box, an expired batch, or a quantity correction.
 
-![Give out stock screen with reason selector and recent give-outs list](images/give-out-stock.png)
+![Give out stock screen](images/give-out-stock.png)
 
-1. Go to **Stock → Give out stock**.
+1. Go to **Stock > Give out stock**.
 2. Search for the medicine.
-3. Set the quantity using the number buttons (1 · 5 · 10 · 20 · 30) or the +/− controls.
-4. Select the reason:
-   - **Damaged stock**
-   - **Expired stock** — expired batches are listed automatically
-   - **Other authorised adjustment**
+3. Set the quantity with the quick buttons (1, 5, 10, 20, 30) or by typing it in.
+4. Choose the reason: **Damaged stock**, **Expired stock**, or **Other authorised adjustment**.
 5. Click **Submit**.
 
-The right panel shows the 12 most recent give-outs for reference.
+The right side of the screen shows the 12 most recent give-outs so you have a quick reference.
 
-> Medicine given to a patient is recorded as a treatment, not here. Use the **Open treatments** link if you need to correct a patient dispensing.
+> If medicine was given to a patient, record it as a treatment instead. The **Open treatments** link takes you there.
 
 ---
 
 ### 6.4 Reports
 
-The Reports screen covers all stock movements, expiry tracking, and stock levels. Any report can be downloaded as an Excel file.
+Reports gives you a full picture of stock movements, expiry dates, and current levels. Everything can be exported to Excel.
 
-![Reports screen showing Movements tab with date range filter and 48 rows](images/reports.png)
+![Reports screen showing the Movements tab](images/reports.png)
 
-**Three report tabs:**
+There are three tabs:
 
-| Tab | What it shows |
-|-----|--------------|
-| **Movements** | Every stock change — received, used in a treatment, given out — with date, medicine, quantity, reason, batch, operator and running balance |
-| **Expiry** | All batches sorted by expiry date, to spot what expires soon |
-| **Stock levels** | Current quantity per medicine and per batch |
+| Tab | What you will find |
+|-----|--------------------|
+| **Movements** | A full log of every stock change: received, used in a treatment, or given out. Each row shows the date, medicine, quantity, reason, batch, who made the change, and the running balance. |
+| **Expiry** | All batches ordered by expiry date, so you can see at a glance what is coming up. |
+| **Stock levels** | Current quantities broken down by medicine and batch. |
 
-**To filter Movements:**
-- Set a **From** and **To** date.
-- Choose a **Type** (All, Received, Treatment, Give-out).
-- Search by **Medicine** name.
-
-Click **Print** for a printable view or **Download (Excel)** to export.
+To filter the Movements tab, set a date range, pick a movement type, or search by medicine name. Use **Print** to get a printable version or **Download (Excel)** to export.
 
 ---
 
-## 7. Settings (managers only)
+## 7. Settings
+
+Settings is for administrators only.
 
 ### 7.1 Treatment types
 
-Treatment types define the default medicines and consumables used in a given procedure, with their default quantities. When a nurse records a treatment, these defaults are pre-filled, saving time and reducing errors.
+Treatment types let you define what a given procedure typically uses, so staff do not have to fill in the same medicines and quantities every time.
 
-![Treatment types showing Malaria Procedure and wound dressing cards](images/treatment-types.png)
+![Treatment types showing procedure cards](images/treatment-types.png)
 
-Each card shows the treatment name, description, the medicines it uses with quantities, and how many times it has been used.
+Each card shows the treatment name, a short description, the default items and quantities, and how many times it has been used.
 
-**To add a treatment type:**
+**To create a new treatment type:**
 1. Click **+ New treatment type**.
-2. Enter the name and description.
-3. Add each medicine or consumable with its default quantity.
+2. Give it a name and a description.
+3. Add the medicines and consumables it uses, with their default quantities.
 4. Click **Save**.
 
-**To use a treatment type directly** from this screen, click **Use** on the card — it opens a new treatment pre-filled with that type.
+You can also click **Use** on any card to start a new treatment directly from this screen.
 
 ---
 
 ### 7.2 Staff
 
-Staff records link a person's name and role to their login account.
+This is where you manage who has access to the app.
 
-![Staff screen showing staff cards with roles and last seen dates](images/staff.png)
+![Staff screen showing staff member cards](images/staff.png)
 
-Each card shows the staff member's name, role (Administrator or Staff), and when they last logged in.
+Each card shows the person's name, their role (Administrator or Staff), and when they last logged in.
 
-**To add a staff member:**
+**To add a new staff member:**
 1. Click **+ Add a person**.
-2. Enter: name, email, and role.
+2. Enter their name, email address, and role.
 3. Click **Save**.
 
-The person receives login credentials and can access the app according to their role.
+They will receive their login credentials and can access the app straight away.
 
 ---
 
-## 8. Complete workflow examples
+## 8. Common workflows
 
-### Walk-in patient receiving treatment
+### A patient walks in
 
-1. Reception searches for the patient in **Patients**. Not found — clicks **New patient**, fills in name, sex, date of birth and phone number, saves.
-2. The doctor clicks **+ Treatment** on the patient row, selects the treatment type (e.g. Malaria Procedure), confirms quantities, and saves.
-3. Stock decreases automatically (oldest expiry batch first). The treatment appears in the patient's history.
+1. Reception searches for the patient. If they are not in the system, clicks **New patient**, fills in the details, and saves.
+2. The doctor opens **+ Treatment** from the patient row, picks the treatment type, checks the quantities, and saves.
+3. The stock adjusts automatically. The treatment shows up in the patient's history.
 
 ---
 
-### Low-stock replenishment
+### Restocking a low medicine
 
-1. The dashboard shows **3 to restock**. The stock manager opens **Medical requests**, sees the automatic low-stock requests, and approves them.
-2. The supply point delivers. The stock manager goes to **Medicines**, finds the medicine, clicks **+ Stock**, enters batch number, expiry date, quantity and price, then submits.
-3. The dashboard restock count drops. The medicine's status changes from **Low stock** to **In stock**.
+1. The dashboard flags medicines to restock. The administrator opens **Medical requests**, reviews the automatic requests, and approves them.
+2. When the delivery arrives, the administrator goes to **Medicines**, finds the medicine, clicks **+ Stock**, fills in the batch number, expiry date, quantity, and price, then submits.
+3. The stock level updates and the alert clears.
 
 ---
 
 ### Removing damaged or expired stock
 
-1. The stock manager goes to **Give out stock**.
-2. Selects the medicine, sets the quantity, chooses **Damaged stock** or **Expired stock**.
-3. Submits. Stock decreases and the movement is recorded in Reports with the reason.
+1. The administrator opens **Give out stock**.
+2. Picks the medicine, sets the quantity, and selects the reason: **Damaged stock** or **Expired stock**.
+3. Clicks **Submit**. The stock drops and the movement is logged in Reports.
 
 ---
 
 ## 9. Frequently asked questions
 
-**Can I undo a submitted stock movement?**
-Submissions are reversible by an administrator. Contact your administrator.
+**Can I reverse a stock submission?**
+Yes, but only an administrator can do it. Get in touch with your administrator.
 
-**What happens if I try to record a treatment with insufficient stock?**
-The save is refused with a message indicating which medicine is short. Create a medical request, wait for the stock to be received, then retry the treatment.
+**What happens when I try to save a treatment but the stock is not enough?**
+The app blocks the save and tells you which medicine is short. Create a medical request for it, wait for the delivery, then try saving again.
 
-**Why does the system pick a specific batch instead of letting me choose?**
-The system always uses the batch that expires first. This minimises waste and prevents expired medicines from being given to patients.
+**Why does the app choose the batch for me?**
+It always takes from the batch that expires first to reduce waste and make sure expired stock is never given to a patient.
 
-**A medicine shows as expired in the system but the box says it is not. What do I do?**
-Check the expiry date entered when the stock was received. If it was entered incorrectly, contact your administrator to have it corrected before the batch is used.
+**The app shows a medicine as expired but the box looks fine. What do I do?**
+The expiry date may have been entered incorrectly when the stock was received. Ask your administrator to check and fix it.
 
-**Approving a medical request did not increase the stock. Is that normal?**
-Yes. A request is an order, not a receipt. Stock only goes up when the delivery physically arrives and someone records it with **Add stock** in the Medicines screen.
+**I approved a medical request but the stock did not go up. Is that normal?**
+Yes. Approving a request means the order is confirmed. The stock only increases when the delivery arrives and someone logs it with **Add stock**.
 
-**Who is an Administrator?**
-An Administrator manages the app settings, staff accounts, and stock operations. All routine tasks for clinic staff are available within Sky Healthcare.
+**What can an Administrator do that Staff cannot?**
+Administrators can approve medical requests, remove stock for non-patient reasons, configure treatment types, and manage staff accounts.
 
 ---
 
 ## 10. Mobile and tablet views
 
-Sky Healthcare is fully accessible on mobile phones and tablets. The layout adapts to the screen size — the sidebar collapses on smaller screens and the content stacks vertically for easier reading and interaction.
+Sky Healthcare works on phones and tablets too. The layout adjusts to the screen: the sidebar folds away on smaller devices and content stacks vertically so everything stays readable.
 
 ### Phone
 
@@ -323,9 +316,9 @@ Sky Healthcare is fully accessible on mobile phones and tablets. The layout adap
 
 ![Sky Healthcare on a tablet](images/tablet-view.png)
 
-![Sky Healthcare on an iPad — alternative view](images/ipad-view.png)
+![Sky Healthcare on an iPad](images/ipad-view.png)
 
-![Sky Healthcare on an iPad — example screen](images/ipad-view-2.png)
+![Sky Healthcare on an iPad - example screen](images/ipad-view-2.png)
 
 ---
 
