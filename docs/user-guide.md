@@ -312,7 +312,7 @@ Sky Healthcare works on phones and tablets too. The layout adjusts to the screen
 
 ![Sky Healthcare on a mobile phone](images/mobile-view.jpeg)
 
-![Sky Healthcare on a mobile phone - second view](images/mobile-view-2.jpeg)
+![Sky Healthcare on a mobile phone - second view](images/mobile-view-2.png)
 
 ### Tablet / iPad
 
