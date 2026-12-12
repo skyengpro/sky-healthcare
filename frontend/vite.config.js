@@ -35,7 +35,7 @@ export default defineConfig({
         start_url: '/sky-healthcare/',
         scope: '/sky-healthcare/',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         background_color: '#f6f5f1',
         theme_color: '#235a49',
         icons: [

@@ -5,9 +5,9 @@
       <Logo mark-only mark-class="size-8 shrink-0" />
       <span class="min-w-0 flex-1 leading-snug">
         <b class="font-semibold">{{ t('Install the app') }}</b>
-        <span class="ml-1 opacity-80">{{ install.offer ? t('Opens from your home screen and works offline.') : t('Tap Share, then "Add to Home Screen".') }}</span>
+        <span class="ml-1 opacity-80">{{ t('Opens from your home screen and works offline.') }}</span>
       </span>
-      <Btn v-if="install.offer" size="sm" variant="brand" :label="t('Install')" @click="installApp" />
+      <Btn size="sm" variant="brand" :label="t('Install')" @click="startInstall" />
       <button class="flex size-8 shrink-0 items-center justify-center rounded-full text-apo-deep/70 transition hover:bg-apo-soft hover:text-apo-deep"
         :aria-label="t('Not now')" :title="t('Not now')" @click="dismissInstall">
         <span class="lucide-x size-4" />
@@ -20,5 +20,5 @@
 import Btn from './Btn.vue'
 import Logo from './Logo.vue'
 import { t } from '@/i18n'
-import { install, showInstall, installApp, dismissInstall } from '@/install'
+import { showInstall, startInstall, dismissInstall } from '@/install'
 </script>
