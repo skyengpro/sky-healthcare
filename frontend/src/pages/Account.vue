@@ -56,10 +56,10 @@
     <Panel class="mb-4" :title="t('Install the app')" padded>
       <div class="flex items-start gap-4">
         <Logo mark-only mark-class="size-12" />
-        <p class="text-[13.5px] leading-relaxed text-ink-soft">{{ t('On Android, open the browser menu and tap "Install app" or "Add to Home screen". On iPhone, tap Share, then "Add to Home Screen". The app then opens like any other app and keeps working offline.') }}</p>
+        <p class="text-[13.5px] leading-relaxed text-ink-soft">{{ t('Install the app on your phone, tablet or computer. It then opens like any other app and keeps working offline.') }}</p>
       </div>
       <p v-if="install.installed" class="mt-4 flex items-center gap-2 text-[13px] font-semibold text-apo-deep"><span class="lucide-circle-check size-4" />{{ t('The app is installed on this device.') }}</p>
-      <Btn v-else-if="install.offer" class="mt-4" variant="brand" icon="lucide-download" :label="t('Install now')" @click="installApp" />
+      <Btn v-else class="mt-4" variant="brand" icon="lucide-download" :label="t('Install now')" @click="startInstall" />
     </Panel>
 
     <Panel :title="t('This device')" padded>
@@ -91,7 +91,7 @@ import { session, confirmLogout } from '@/session'
 import { setTheme, themeMode } from '@/theme'
 import { ui } from '@/ui'
 import { morePages } from '@/nav'
-import { install, installApp } from '@/install'
+import { install, startInstall } from '@/install'
 
 // the pages the phone tab bar has no room for (the same list as the account menu)
 const shortcuts = computed(() => morePages(session))

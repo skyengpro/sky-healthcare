@@ -121,6 +121,7 @@
 
       <ConnectionBanner />
       <InstallBanner />
+      <InstallGuide />
 
       <main class="mx-auto w-full max-w-[1200px] flex-1 px-4 pb-32 pt-3 md:px-8 md:pb-14 md:pt-5 lg:px-10">
         <slot />
@@ -179,6 +180,7 @@ import RequestDialog from './RequestDialog.vue'
 import SyncDialog from './SyncDialog.vue'
 import ConnectionBanner from './ConnectionBanner.vue'
 import InstallBanner from './InstallBanner.vue'
+import InstallGuide from './InstallGuide.vue'
 import PatientDialog from './PatientDialog.vue'
 import TemplateDialog from './TemplateDialog.vue'
 import ProcedureDialog from './ProcedureDialog.vue'
