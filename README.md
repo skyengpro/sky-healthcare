@@ -149,6 +149,18 @@ Translations: English is in the code, French in `frontend/src/fr.js`.
 
 Code style: `pre-commit install` in the repository. Python is checked with ruff (tabs, 110 columns).
 
+## Android app (APK)
+
+An APK that opens the PWA in Chrome (Trusted Web Activity, built with Bubblewrap) shows an address bar until the
+site confirms the app is its own, in `/.well-known/assetlinks.json`. The site serves that file once its config
+names the app and the SHA-256 fingerprint of its signing key:
+
+```json
+"android_apps": [{"package_name": "com.example.healthcare", "sha256_cert_fingerprints": ["AA:BB:..."]}]
+```
+
+The fingerprint is public. The signing key and its passwords are not: never commit them.
+
 ## Working offline
 
 The app keeps working with no connection and syncs by itself when the connection returns. Full guide: [docs/offline.md](docs/offline.md).
