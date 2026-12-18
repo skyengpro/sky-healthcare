@@ -1,7 +1,9 @@
 """Smoke test of patients and procedures (Frappe Health) against a running site.
 
-Usage: python3 tests/health_smoke.py http://localhost:8088 <staff-email> <staff-pw>
-Creates "ZZ Health Test <random>" medicine, a patient, a procedure template and two procedures.
+Usage: python3 tests/health_smoke.py http://localhost:8088 <staff-email> <staff-pw> [<network-email> <network-pw>]
+Creates "ZZ Health Test <random>" medicine, a patient, a procedure template and two procedures, and a
+hospital stay. With a network administrator it also creates a staff user, and the ward "ZZ Smoke Ward"
+with a bed in the staff user's center (both kept and reused by later runs).
 """
 
 import http.cookiejar
@@ -14,7 +16,7 @@ import urllib.request
 import uuid
 
 BASE, S_USER, S_PW = sys.argv[1:4]
-A_USER, A_PW = ([*sys.argv[4:6], None, None])[:2]
+N_USER, N_PW = ([*sys.argv[4:6], None, None])[:2]
 
 
 class Client:
@@ -237,15 +239,17 @@ check(
 docs = staff.get("health.practitioners")
 me = [d for d in docs if d["me"]]
 check("the logged-in user is in the list of doctors", len(me) == 1)
-if A_USER:
-	admin = Client(A_USER, A_PW)
+center = boot["center"]["name"]
+network = Client(N_USER, N_PW) if N_USER else None
+if network:
 	email = f"doc.{tag}@healthcenter.local"
-	admin.post(
-		"save_staff",
+	network.post(
+		"network.save_staff",
 		{
 			"email": email,
 			"full_name": f"Doctor {tag}",
-			"role": "Clinic Staff",
+			"center": center,
+			"roles": ["Clinic Staff"],
 			"password": "Tmp-Passw0rd!x9",
 		},
 	)
@@ -253,8 +257,8 @@ if A_USER:
 		"creating a staff user also creates the doctor",
 		any(d["user_id"] == email for d in staff.get("health.practitioners")),
 	)
-	admin.post(
-		"save_staff", {"email": email, "full_name": f"Doctor {tag}", "role": "Clinic Staff", "enabled": 0}
+	network.post(
+		"network.save_staff", {"email": email, "full_name": f"Doctor {tag}", "center": center, "enabled": 0}
 	)
 	check(
 		"disabling the user disables the doctor",
@@ -332,6 +336,71 @@ check(
 	"patient file gathers consultations, prescriptions, vitals",
 	len(detail["consultations"]) == 1 and len(detail["prescriptions"]) == 1 and len(detail["vitals"]) == 1,
 )
+
+# ---- hospital stay: kept after the consultation, in a free bed of the center, then discharged
+if network:
+	ward = next(
+		(w for w in network.get("network.center_wards", {"center": center}) if w["label"] == "ZZ Smoke Ward"),
+		None,
+	)
+	ward_name = (
+		ward["name"]
+		if ward
+		else network.post("network.save_ward", {"center": center, "label": "ZZ Smoke Ward"})["name"]
+	)
+	if not ward or all(b["occupied"] for b in ward["beds"]):
+		network.post("network.save_bed", {"ward": ward_name, "label": f"Bed {tag}"})
+free = [(w["label"], b) for w in staff.get("inpatient.free_beds") for b in w["beds"]]
+if not free:
+	print("SKIP hospital stay (no free bed in the center: pass a network administrator to create one)")
+else:
+	ward_label, bed = free[0]
+	draft = staff.post("health.save_consultation", {"patient": p["name"], "notes": "draft"})["name"]
+	fails(
+		"a draft consultation cannot admit",
+		lambda: staff.post("inpatient.admit", {"consultation": draft, "bed": bed["name"]}),
+		"finish the consultation",
+	)
+	staff.post("health.discard_consultation", {"name": draft})
+	stay = staff.post(
+		"inpatient.admit",
+		{"consultation": c["name"], "bed": bed["name"], "expected_days": 2, "note": "Observation"},
+	)
+	now = staff.get("health.patient", {"name": p["name"]})["in_hospital"]
+	check(
+		"the patient is in hospital in the chosen bed, day 1",
+		now["name"] == stay["name"]
+		and now["bed"] == bed["label"]
+		and now["ward"] == ward_label
+		and now["days"] == 1,
+	)
+	check(
+		"the stay is in the center's list",
+		stay["name"] in [x["name"] for x in staff.get("inpatient.in_hospital")],
+	)
+	check(
+		"the bed is no longer free",
+		bed["name"] not in [b["name"] for w in staff.get("inpatient.free_beds") for b in w["beds"]],
+	)
+	check(
+		"admitting again from the same consultation returns the same stay",
+		staff.post("inpatient.admit", {"consultation": c["name"], "bed": bed["name"]})["name"]
+		== stay["name"],
+	)
+	check(
+		"the consultation shows the stay",
+		staff.get("health.consultation", {"name": c["name"]})["stay"]["name"] == stay["name"],
+	)
+	out = staff.post("inpatient.discharge", {"name": stay["name"], "note": "Better"})
+	after = staff.get("health.patient", {"name": p["name"]})
+	check(
+		"discharged after 1 day, the stay stays in the file",
+		out["days"] == 1 and not after["in_hospital"] and after["stays"][0]["discharge_datetime"],
+	)
+	check(
+		"the bed is free again",
+		bed["name"] in [b["name"] for w in staff.get("inpatient.free_beds") for b in w["beds"]],
+	)
 fails(
 	"cannot finish an empty consultation",
 	lambda: staff.post("health.save_consultation", {"patient": p["name"], "finish": 1}),
@@ -363,11 +432,13 @@ check(
 	and d["state"] == "done",
 )
 check("its prescription is untouched by the correction", len(d["prescriptions"]) == 1)
+draft = staff.post("health.save_consultation", {"patient": p["name"], "notes": "draft"})
 fails(
 	"a draft cannot use the correction route",
-	lambda: staff.post("health.update_consultation", {"name": d2["name"], "notes": "x"}),
+	lambda: staff.post("health.update_consultation", {"name": draft["name"], "notes": "x"}),
 	"finished",
 )
+staff.post("health.discard_consultation", {"name": draft["name"]})
 # a treatment that is done is dated today; only a planned one may be dated later
 fails(
 	"a done treatment cannot have a future date",

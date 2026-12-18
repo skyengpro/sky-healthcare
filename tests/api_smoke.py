@@ -23,7 +23,14 @@ class Client:
 		self.csrf = self.get("boot")["csrf_token"]
 
 	def req(self, verb, method, data=None, form=False):
-		path = method if method == "login" else f"sky_healthcare.api.{method}"
+		# "boot" -> sky_healthcare.api.boot, "network.staff" -> sky_healthcare.network.staff
+		path = (
+			method
+			if method == "login"
+			else f"sky_healthcare.{method}"
+			if "." in method
+			else f"sky_healthcare.api.{method}"
+		)
 		url, body, headers = f"{BASE}/api/method/{path}", None, {}
 		if os.environ.get("SITE_HOST"):  # talk to one site of a multi-site bench directly
 			headers["Host"] = os.environ["SITE_HOST"]
@@ -78,6 +85,7 @@ def fails(label, fn, text):
 staff, admin = Client(S_USER, S_PW), Client(A_USER, A_PW)
 boot = staff.get("boot")
 check("boot as staff, not admin", boot["user"]["name"] == S_USER and boot["is_admin"] is False)
+check("staff work in a health center", boot["space"] == "clinic" and boot["center"]["name"])
 check(
 	"options loaded", "Antibiotic" in boot["options"]["categories"] and "Tablet" in boot["options"]["units"]
 )
@@ -174,7 +182,9 @@ fails(
 	lambda: staff.post("decide_request", {"name": req["request"], "action": "approve"}),
 	"administrator",
 )
-fails("staff cannot manage users", lambda: staff.get("staff"), "administrator")
+# people and centers are managed in the network admin space only (tests/network_smoke.py)
+fails("staff cannot manage users", lambda: staff.get("network.staff"), "network administrator")
+fails("a center manager cannot manage users", lambda: admin.get("network.staff"), "network administrator")
 d = admin.post("decide_request", {"name": req["request"], "action": "approve", "note": "OK"})
 check("admin approves request", d["state"] == "approved")
 req2 = staff.post("request_stock", {"medicine": name, "qty": 5, "urgency": "Routine"})

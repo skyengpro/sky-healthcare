@@ -14,7 +14,7 @@ Everything here is stored in the site's own database. Configuring, or later chan
 |---|---|
 | `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports of their own center |
 | `Clinic Admin` | Same, and approves or rejects the requests of their center and deletes categories |
-| `Health Network Admin` | The admin space only: health centers, and the people who work in them. No patients, stock or requests |
+| `Health Network Admin` | The admin space only: health centers, their wards and beds, and the people who work in them. No patients, stock or requests |
 
 None of these roles has Desk access or permissions on documents. A network administrator cannot also hold a center role. Network administrators are created by a System Manager in the Desk (role `Health Network Admin`), or with `"role": "network"` in the site setup file. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
 
@@ -29,6 +29,8 @@ These apply to the whole site, including work done outside the app.
 | Stock Settings `pick_serial_and_batch_based_on` | Expiry | Automatic batch selection takes the batch that expires first, for every item |
 | Stock Settings `auto_indent` | 1 | ERPNext raises a Material Request when an item falls below its reorder level |
 | Appointment Type `Consultation` | Practitioner, 20 minutes | Default type, so a consultation can be saved without an appointment |
+| Healthcare Settings `allow_discharge_despite_pending_healthcare_services` | 1 | A patient can leave hospital while a requested treatment is not recorded. The app warns first |
+| Healthcare Settings `allow_discharge_despite_unbilled_services` | 1 | Billing is not part of the app, so unbilled services never block a discharge |
 
 ## Stock accounts
 
@@ -65,13 +67,24 @@ A site holds one or more health centers (DocType `Health Center`). Each center h
 - **Staff.** Each person works in one center at a time. Only a network administrator moves them. Every move is kept in `Health Center Assignment` (from, to, who moved them); what they recorded stays in the center where they recorded it.
 - **First center.** The first migration with centers creates one named after the default company, on the existing `Medical Store`, assigns every app user to it and sets the center of every existing record. It runs only while the site has no center.
 - **Automatic reorder.** ERPNext makes one request per company. A request that holds the stores of several centers is split into one request per center.
+- **Wards and beds.** The network administrator adds the wards of a center and their beds. They are Healthcare Service Units: one group per center under the company's `All Healthcare Service Units`, a group per ward, and one unit per bed of type `Inpatient Bed`. A unit is named after its label and its parent (for example `Bed 1 - Ward A - Main Center - MC`). An occupied bed cannot be renamed or removed, and a bed a patient has used stays in the records.
 - **Notifications.** New requests reach the administrators of their center, expiring batches the staff of their center (daily, 60 days ahead). The site-wide Notifications the app used to install are removed at migration.
 
 A center is closed (disabled), never deleted. The staff of a closed center cannot sign in to the app until they are moved.
 
+## Hospital stays
+
+A doctor keeps a patient in hospital from a finished consultation. The app uses Frappe Health's Inpatient Record:
+
+1. `create_inpatient_record` makes the stay from the consultation (the admission encounter), with its symptoms, diagnosis and orders.
+2. `admit` puts the patient in a free bed of the user's center, at the admission time given (not in the future, not before the consultation). The bed becomes Occupied.
+3. `discharge` ends the stay at the time it is recorded and frees the bed.
+
+The number of days is counted in calendar days from the admission date to the discharge date (or today), with one day at least. Admission and discharge need a connection.
+
 ## Custom fields
 
-The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patient Encounter, Vital Signs, Clinical Procedure, Clinical Procedure Template, Medication Request, Service Request and Inpatient Record. They are defined in `sky_healthcare/setup/install.py`.
+The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patient Encounter, Vital Signs, Clinical Procedure, Clinical Procedure Template, Medication Request, Service Request, Inpatient Record and Healthcare Service Unit. They are defined in `sky_healthcare/setup/install.py`.
 
 ## Default administrator
 
@@ -93,5 +106,6 @@ Local changes to these are kept.
 - The `Medical Store` warehouse, on first install only, and the store of each new center
 - The medical stock account, when the chart has no stock account (see [Stock accounts](#stock-accounts))
 - A Medication for each medicine and a Healthcare Practitioner for each app user
+- The Healthcare Service Unit Type `Inpatient Bed` (inpatient occupancy, not billable)
 
 `sky_healthcare.setup.site.setup` is a separate command. Only that command sets the date and number formats and disables public sign-up.

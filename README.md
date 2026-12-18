@@ -4,9 +4,9 @@
 
 SkyEngPro healthcare extensions for Frappe, ERPNext and Frappe Health (version 16).
 
-The app ships **Healthcare Management**: medicine stock and patient care for health centers, as an installable
-web app (PWA) at `/sky-healthcare`. ERPNext Stock and Frappe Health keep the records underneath. English and
-French, works offline for stock work.
+The app ships **Healthcare Management**: medicine stock and patient care for one or several health centers, as an
+installable web app (PWA) at `/sky-healthcare`. ERPNext Stock and Frappe Health keep the records underneath. Each
+center sees only its own stock, patients and requests. English and French, works offline for stock and care work.
 
 | | |
 |---|---|
@@ -15,12 +15,13 @@ French, works offline for stock work.
 | **Medicine page** | stock, minimum, nearest expiry, batches (oldest first), full history |
 | **Give out stock** | for damaged or expired stock and authorized adjustments; always takes the earliest valid batch |
 | **Medical requests** | staff ask for several medicines in one request and can change it until an administrator approves or rejects it; low stock creates requests automatically |
-| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions and vital signs |
+| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions, vital signs and hospital stays |
 | **Consultations** | started from a patient file: symptoms, vital signs, observations, diagnosis, prescription, treatments to do |
 | **Treatments** | recorded from a patient file; the medicines the treatment uses leave the stock; can be cancelled with a reason, the stock goes back |
 | **Treatment types** | the cares you give and the medicines each one uses |
 | **Reports** | movements, expiry, stock levels; download for Excel, print |
-| **Staff** (admin) | add people, give the Staff or Administrator role, reset passwords, disable |
+| **Hospital stays** | from a finished consultation a doctor keeps the patient in a free bed; discharge frees the bed; each stay shows its dates and number of days |
+| **Admin space** (network administrator) | health centers (each with its own store), their wards and beds, and the staff: roles, passwords, transfers between centers with their history |
 
 ## How it fits together
 
@@ -29,14 +30,19 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
 /sky-healthcare                    checks the user's role, one call per action
 ```
 
-- **Roles:** `Clinic Staff` and `Clinic Admin`. Neither needs the ERPNext desk. The API checks the
-  role, then does the work on the user's behalf, and every record keeps the real user.
+- **Roles:** `Clinic Staff` and `Clinic Admin` work in one health center; `Health Network Admin` uses the admin
+  space only and never sees a center's data. None needs the ERPNext desk. The API checks the role, then does the
+  work on the user's behalf, and every record keeps the real user.
+- **Centers:** a `Health Center` has its own warehouse, beds and staff. Every record is stamped with the center
+  it was made in, and every call reads and writes the user's own center only. The medicine catalogue and the
+  treatment types are shared. See [docs/default_install_configuration.md](docs/default_install_configuration.md#health-centers).
 - **Stock side (ERPNext):** Item (medicine), Batch (lot and expiry), Warehouse "Medical Store", Stock Entry,
   Material Request (the app's "medical request"), Stock Ledger.
 - **Care side (Frappe Health):** each medicine is also a Medication linked to its Item; patients are
   Patients; treatment types are Clinical Procedure Templates; treatments are Clinical Procedures;
   consultations are Patient Encounters; prescriptions are Medication Requests; treatments asked in a
-  consultation are Service Requests. Every user created in the app also gets a Healthcare Practitioner.
+  consultation are Service Requests; hospital stays are Inpatient Records; wards and beds are Healthcare
+  Service Units. Every user created in the app also gets a Healthcare Practitioner.
 - **One rule joins both:** medicine only leaves the stock for a reason, and a patient only receives
   medicine through a treatment. A finished consultation is locked. A prescription does not move stock.
 
@@ -46,6 +52,12 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
 sky_healthcare/                  the Frappe app (Python package)
   api.py                         stock API used by the app
   health.py                      patients, treatments, consultations (Frappe Health)
+  inpatient.py                   hospital stays: admit to a free bed, discharge
+  centers.py                     the user's health center, stamping and checking records by center
+  network.py                     admin space API: centers, staff, wards and beds
+  wards.py                       wards and beds of a center (Healthcare Service Units)
+  notify.py                      alerts to the staff of one center (new requests, expiring batches)
+  sky_healthcare/doctype/        Health Center, Health Center Assignment
   hooks.py                       install hooks, /sky-healthcare route, roles
   setup/install.py               roles, custom fields, notifications, warehouse, medication sync
   service_worker.py              serves the service worker at /sky-healthcare/sw.js
@@ -106,8 +118,9 @@ Node packages are installed by `bench get-app` (or `bench setup requirements --n
 What the install configures, and what each migration overwrites, is listed in
 [docs/default_install_configuration.md](docs/default_install_configuration.md).
 
-Create the first users from the desk (**User**, role `Clinic Admin` or `Clinic Staff`). Administrators
-then add the rest of the team on the **Staff** page of the app.
+The first migration creates one health center named after the company and puts the existing app users in it.
+Create a network administrator from the desk (**User**, role `Health Network Admin`, no other role). They
+sign in at `/sky-healthcare`, add the other centers and their wards and beds, and create the staff of each center.
 
 On Frappe Cloud / Press: add this repository under the bench's **Apps** next to ERPNext and Healthcare,
 deploy, then install the app on the site.
@@ -121,7 +134,9 @@ gets a doctor profile), and optionally a starting list of medicines with their s
 types.
 
 1. Copy `sky_healthcare/setup/site-setup.example.json`, and fill in the company, the users, and
-   optionally the medicines and treatment types.
+   optionally more health centers, the medicines and the treatment types. A user's `role` is `staff`,
+   `admin` (center manager) or `network` (network administrator); `center` names the center of a staff
+   user (the first center when left out). Medicines and their stock go to the first center.
 2. Run it (the path may be relative to the bench folder):
 
    ```bash
@@ -175,7 +190,8 @@ The app keeps working with no connection and syncs by itself when the connection
   reported.
 - **Caching:** the app, logo and fonts (service worker) and the data used most (IndexedDB, filled in the background after sign-in).
   On a slow connection the copy on the device is shown after 2.5 s and refreshed when the answer arrives.
-- **Needs a connection:** managing staff, changing a password, approving or rejecting requests and deleting a medicine or a category.
+- **Needs a connection:** changing a password, approving or rejecting requests, deleting a medicine or a category, admitting
+  and discharging a patient, and everything in the admin space.
 - **Build note:** after `npm run build`, restart the backend (or run `bench clear-website-cache`) so the page that points to the new
   files is served.
 
@@ -188,20 +204,26 @@ bench --site <site> set-config allow_tests true
 bench --site <site> run-tests --app sky_healthcare
 ```
 
-The other tests run against a live site with the app installed and two users, a Clinic Staff and a
-Clinic Admin. They create their own test data (names start with `ZZ`, `E2E` or `Care`) and leave it
-in place, so use a development site.
+The other tests run against a live site with the app installed and users of the same center: a Clinic
+Staff and a Clinic Admin, plus a Health Network Admin for the admin space. They create their own test data
+(names start with `ZZ`, `E2E` or `Care`) and leave it in place, so use a development site. To reach one
+site of a multi-site bench by IP, set `SITE_HOST=<site>` for the Python tests.
 
 ```bash
 # API: stock in and out, earliest expiry first, refusals, duplicate protection, requests, permissions
 python3 tests/api_smoke.py <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw>
 
-# Frappe Health: patients, treatments and their stock, cancelling, doctors, consultations
-python3 tests/health_smoke.py <site-url> <staff-email> <staff-pw> [<admin-email> <admin-pw>]
+# Frappe Health: patients, treatments and their stock, cancelling, doctors, consultations, hospital stay
+# (the network admin creates a staff user and the ward "ZZ Smoke Ward" with a free bed)
+python3 tests/health_smoke.py <site-url> <staff-email> <staff-pw> [<network-email> <network-pw>]
 
-# Browser, headless Chrome (needs puppeteer-core): staff and admin journeys, PWA install,
+# Admin space: centers, roles, transfer and its history, isolation after a transfer, wards and beds,
+# closing a center (uses the center "ZZ Smoke Center", created once)
+python3 tests/network_smoke.py <site-url> <network-email> <network-pw> <staff-email> <staff-pw>
+
+# Browser, headless Chrome (needs puppeteer-core): staff, admin and network admin journeys, PWA install,
 # offline use and sync, phone and French
-node tests/e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir]
+node tests/e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir] [<network-email> <network-pw>]
 
 # Care flow through the UI: medicine, patient, treatment type, treatments, cancel, consultation, dashboard
 node tests/care_e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir]

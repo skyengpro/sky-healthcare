@@ -6,7 +6,7 @@ from frappe.installer import install_app, is_required_by
 from frappe.tests import IntegrationTestCase
 from frappe.utils.password import check_password, update_password
 
-from sky_healthcare import api, health
+from sky_healthcare import api, health, wards
 from sky_healthcare.setup import install
 from sky_healthcare.tests.utils import make_medicine, make_patient, make_staff, receive, run_as, unique
 
@@ -246,7 +246,13 @@ class TestConfigurationDocument(IntegrationTestCase):
 	def test_document_lists_the_configuration(self):
 		path = Path(frappe.get_app_path("sky_healthcare", "..", "docs", "default_install_configuration.md"))
 		text = path.read_text()
-		for expected in (*install.ROLES, *install.STOCK_SETTINGS, health.APPOINTMENT_TYPE):
+		for expected in (
+			*install.ROLES,
+			*install.STOCK_SETTINGS,
+			health.APPOINTMENT_TYPE,
+			wards.BED_TYPE,
+			*install.DISCHARGE_SETTINGS,
+		):
 			self.assertIn(expected, text)
 		self.assertIn("User Permission", text)
 		self.assertIn("overwrites local changes", text)
