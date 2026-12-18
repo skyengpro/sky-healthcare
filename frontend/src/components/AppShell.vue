@@ -189,7 +189,7 @@ import { net } from '@/api'
 import { alerts, alertCount, loadAlerts } from '@/alerts'
 import { lang, setLanguage, t } from '@/i18n'
 import { isDark, setTheme } from '@/theme'
-import { session, confirmLogout } from '@/session'
+import { can, session, confirmLogout } from '@/session'
 import { ui, openAddStock, openPatient } from '@/ui'
 import { morePages } from '@/nav'
 
@@ -224,6 +224,7 @@ const sections = computed(() => [
   ] },
   ...(session.health ? [{ label: 'Care', items: [
     { to: '/patients', label: 'Patients', icon: 'lucide-users-round' },
+    ...(can('patient.assign') ? [{ to: '/patient-doctors', label: 'Patient doctors', icon: 'lucide-user-round-check' }] : []),
     { to: '/procedures', label: 'Treatment types', icon: 'lucide-list-checks' },
     { to: '/lab-tests', label: 'Laboratory tests', icon: 'lucide-flask-conical' },
   ] }] : []),

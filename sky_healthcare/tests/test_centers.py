@@ -415,7 +415,14 @@ class TestNetworkAdministration(IntegrationTestCase):
 		self.assertEqual(row["roles"], ["Clinic Nurse", "Clinic Admin"])
 
 		# a transfer without roles keeps them
-		run_as(self.admin, network.save_staff, email=email, full_name="Two Roles", center=self.second)
+		run_as(
+			self.admin,
+			network.save_staff,
+			email=email,
+			full_name="Two Roles",
+			center=self.second,
+			confirm_admin=1,
+		)
 		self.assertEqual(set(frappe.get_roles(email)) & set(api.APP_ROLES), {"Clinic Nurse", "Clinic Admin"})
 
 		run_as(

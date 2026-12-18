@@ -11,7 +11,8 @@
   "column_break_dates",
   "from_datetime",
   "to_datetime",
-  "assigned_by"
+  "assigned_by",
+  "roles"
  ],
  "fields": [
   {
@@ -61,12 +62,19 @@
    "label": "Assigned By",
    "options": "User",
    "read_only": 1
+  },
+  {
+   "description": "The roles the person held when they arrived in this center, one per line.",
+   "fieldname": "roles",
+   "fieldtype": "Small Text",
+   "label": "Roles on Arrival",
+   "read_only": 1
   }
  ],
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-18 10:00:00.000000",
+ "modified": "2026-12-18 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sky Healthcare",
  "name": "Health Center Assignment",

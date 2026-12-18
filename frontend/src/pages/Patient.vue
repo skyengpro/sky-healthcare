@@ -11,7 +11,7 @@
           </div>
         </template>
         <template #actions>
-          <Btn icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
+          <Btn v-if="patientEditable(p, can('patient.edit'))" icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
           <Btn icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
           <Btn v-if="can('vitals.write')" icon="lucide-activity" :label="t('Record vital signs')" @click="recordingVitals = true" />
           <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
@@ -141,7 +141,10 @@
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Date of birth') }}</dt><dd class="text-right font-medium text-ink">{{ p.dob ? date(p.dob) : '—' }}</dd></div>
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Blood group') }}</dt><dd class="text-right font-medium text-ink">{{ blood(p.blood_group) || '—' }}</dd></div>
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Registered') }}</dt><dd class="text-right font-medium text-ink">{{ date(p.creation.slice(0, 10)) }}</dd></div>
+              <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Assigned doctor') }}</dt><dd class="text-right font-medium text-ink">{{ p.assigned_doctor_name || t('No doctor yet') }}</dd></div>
             </dl>
+            <p v-if="!p.assigned_doctor && !p.pending" class="mt-3 text-[12.5px] text-ink-mute">{{ t('Nobody can edit this patient until a doctor is assigned.') }}</p>
+            <Btn v-if="p.can_assign" class="mt-4" size="sm" block icon="lucide-user-round-check" :label="p.assigned_doctor ? t('Hand over to another doctor') : t('Assign a doctor')" @click="assigning = true" />
           </div>
           <div class="rounded-[18px] border p-4" :class="p.allergies ? 'border-alert/15 bg-alert-soft text-alert' : 'border-line bg-card text-ink-mute'">
             <p class="flex items-center gap-2 text-[13px] font-semibold"><span class="lucide-triangle-alert size-4" /> {{ t('Allergies') }}</p>
@@ -155,6 +158,7 @@
           </div>
         </aside>
       </div>
+      <AssignDoctorDialog v-model:open="assigning" :patient="p.name" :patient-name="p.patient_name" :doctor="p.assigned_doctor" />
       <VitalsDialog v-model:open="recordingVitals" :patient="p.name" :patient-name="p.patient_name" />
     </template>
   </div>
@@ -176,9 +180,11 @@ import ConsultationCard from '@/components/ConsultationCard.vue'
 import HospitalStays from '@/components/HospitalStays.vue'
 import InHospitalTag from '@/components/InHospitalTag.vue'
 import VitalsDialog from '@/components/VitalsDialog.vue'
+import AssignDoctorDialog from '@/components/AssignDoctorDialog.vue'
 import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { can } from '@/session'
+import { patientEditable } from '@/permissions'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
 import { ageLabel, blood, dosageLabel, durationLabel } from '@/care'
@@ -207,6 +213,7 @@ const stays = computed(() => p.value.stays || [])
 // a file kept on the device by an older version of the app has none
 const labTests = computed(() => p.value.lab_tests || [])
 const recordingVitals = ref(false)
+const assigning = ref(false)
 
 function cancelVitals(v) {
   dialog.confirm({

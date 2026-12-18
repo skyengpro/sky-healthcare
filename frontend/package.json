@@ -7,7 +7,7 @@
     "dev": "vite --base /sky-healthcare/",
     "build": "vite build",
     "icons": "node scripts/icons.mjs",
-    "test:offline": "node --test tests/pending.test.mjs tests/stay.test.mjs"
+    "test:offline": "node --test tests/pending.test.mjs tests/stay.test.mjs tests/roles.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^5.1.2",

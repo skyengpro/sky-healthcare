@@ -234,7 +234,15 @@ def _user(u):
 		roles = _center_roles(u.get("role", "staff"))
 		role = ", ".join(roles)
 		center = u.get("center") or _first_center()
-		save_staff(email=email, full_name=u["full_name"], roles=roles, center=center, password=password)
+		# the configuration names both the center and the roles, so a manager who moves is confirmed
+		save_staff(
+			email=email,
+			full_name=u["full_name"],
+			roles=roles,
+			center=center,
+			password=password,
+			confirm_admin=1,
+		)
 	if u.get("language"):
 		frappe.db.set_value("User", email, "language", u["language"])
 	return {"email": email, "role": role, "password": password if new else "(unchanged)", "new": new}

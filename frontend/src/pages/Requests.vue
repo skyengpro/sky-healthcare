@@ -53,7 +53,7 @@
           <div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end">
             <StatusBadge :status="r.state" />
             <PendingTag :show="r.pending" />
-            <div v-if="session.isAdmin && r.state === 'pending'" class="flex gap-2" @click.stop @keydown.enter.stop>
+            <div v-if="decidable(r)" class="flex gap-2" @click.stop @keydown.enter.stop>
               <Btn size="sm" variant="danger" :label="t('Reject')" @click="decide(r, 'reject')" />
               <Btn size="sm" variant="brand" icon="lucide-check" :label="t('Approve')" @click="decide(r, 'approve')" />
             </div>
@@ -80,6 +80,7 @@ import { get, post } from '@/api'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
 import { session } from '@/session'
+import { decidable } from '@/permissions'
 import { ui, changed, openRequest, viewRequest } from '@/ui'
 
 const route = useRoute()

@@ -383,7 +383,7 @@ def center_doctors():
 @frappe.whitelist()
 @_reads("patient.assign")
 def patient_assignments(search: str | None = None):
-	"""Patients and their assigned doctor, to hand patients over.
+	"""Patients and their assigned doctor, to hand patients over. Those without a doctor come first.
 
 	Gives names only: the clinic administrator uses it without reading patient files.
 	"""
@@ -393,7 +393,7 @@ def patient_assignments(search: str | None = None):
 		from `tabPatient` p
 		where p.status = 'Active' and p.{centers.FIELD} = %(center)s
 			and (%(s)s is null or p.patient_name like %(s)s or p.name like %(s)s)
-		order by p.patient_name limit 500""",
+		order by ifnull(p.{ASSIGNED_DOCTOR}, '') <> '', p.patient_name limit 500""",
 		{"s": f"%{search}%" if search else None, "center": centers.name()},
 		as_dict=True,
 	)
@@ -855,6 +855,7 @@ def sync_practitioner(user):
 
 
 def sync_all_practitioners():
+	"""Practitioners of the app's people only: one used in the Desk alone keeps the status it was given there."""
 	users = set(
 		frappe.get_all(
 			"Has Role",
@@ -862,10 +863,8 @@ def sync_all_practitioners():
 			pluck="parent",
 		)
 	)
-	# someone who lost every center role keeps a practitioner that must be disabled too
-	users.update(
-		frappe.get_all("Healthcare Practitioner", filters={"user_id": ["is", "set"]}, pluck="user_id")
-	)
+	# someone of a center who lost every role keeps a practitioner that must be disabled too
+	users.update(frappe.get_all("User", filters={centers.FIELD: ["is", "set"]}, pluck="name"))
 	for user in users:
 		try:
 			sync_practitioner(user)
@@ -948,7 +947,7 @@ def practitioners():
 	"""Doctors who can be chosen for an appointment or a consultation."""
 	_require_health()
 	rows = frappe.db.sql(
-		"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
+		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
 		where hp.status = 'Active' and u.{centers.FIELD} = %s
 			and exists (select 1 from `tabHas Role` r

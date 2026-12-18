@@ -1,7 +1,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from sky_healthcare import network, rbac
+from sky_healthcare import api, centers, network, rbac
 from sky_healthcare.patches import give_clinic_staff_new_roles, remove_clinic_staff_role
 from sky_healthcare.setup import install
 from sky_healthcare.tests.test_centers import make_network_admin
@@ -142,3 +142,23 @@ class TestClinicStaffMigration(IntegrationTestCase):
 		)
 		self.assertEqual(frappe.db.get_value("User", staff, "first_name"), "Renamed")
 		self.assertLessEqual({rbac.NURSE, rbac.STOCK_MANAGER}, roles_of(staff))
+
+	def test_staff_of_a_site_without_centers_get_the_first_one(self):
+		"""The patches remove Clinic Staff before after_migrate makes the first center."""
+		staff, admin, outsider = legacy_staff(), make_staff(rbac.CLINIC_ADMIN), make_network_admin()
+		# as on a site from before centers; rolled back at the end of the class
+		for table in ("Health Center Assignment", "Health Center"):
+			frappe.db.delete(table)
+		frappe.db.sql("update `tabUser` set custom_health_center = null")
+		centers.clear_cache()
+		frappe.clear_cache(doctype="User")
+		give_clinic_staff_new_roles.execute()
+		remove_clinic_staff_role.execute()
+
+		center = install.ensure_default_center()
+
+		self.assertTrue(center)
+		for user in (staff, admin):
+			self.assertEqual(centers.user_center(user), center)
+			self.assertEqual(run_as(user, api.boot)["space"], "clinic")
+		self.assertIsNone(centers.user_center(outsider))

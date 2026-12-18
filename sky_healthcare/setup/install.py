@@ -674,7 +674,7 @@ def ensure_default_center():
 
 	Runs only while the site has no center, so later centers are never filled with older data.
 	"""
-	from sky_healthcare import centers
+	from sky_healthcare import centers, rbac
 
 	if frappe.db.count("Health Center") or not frappe.db.has_column("User", centers.FIELD):
 		return
@@ -695,7 +695,7 @@ def ensure_default_center():
 	for user in set(
 		frappe.get_all(
 			"Has Role",
-			filters={"role": ["in", ["Clinic Staff", "Clinic Admin"]], "parenttype": "User"},
+			filters={"role": ["in", list(rbac.CENTER_ROLES)], "parenttype": "User"},
 			pluck="parent",
 		)
 	):

@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { session, loadSession } from './session'
+import { can, session, loadSession } from './session'
 
 const routes = [
   { path: '/login', name: 'login', component: () => import('./pages/Login.vue'), meta: { public: true } },
@@ -9,6 +9,7 @@ const routes = [
   { path: '/give-out', name: 'give-out', component: () => import('./pages/GiveOut.vue') },
   { path: '/patients', name: 'patients', component: () => import('./pages/Patients.vue'), meta: { health: true } },
   { path: '/patients/:name', name: 'patient', component: () => import('./pages/Patient.vue'), props: true, meta: { health: true } },
+  { path: '/patient-doctors', name: 'patient-doctors', component: () => import('./pages/PatientDoctors.vue'), meta: { health: true, can: 'patient.assign' } },
   { path: '/consultations', redirect: '/patients' },
   { path: '/consultations/:name', name: 'consultation', component: () => import('./pages/Consultation.vue'), props: true, meta: { health: true } },
   { path: '/procedures', name: 'procedures', component: () => import('./pages/Procedures.vue'), meta: { health: true } },
@@ -39,6 +40,7 @@ router.beforeEach(async (to) => {
   // the admin space and a center's pages never mix
   if (!!to.meta.network !== (session.space === 'network')) return home()
   if (to.meta.health && !session.health) return { name: 'dashboard' }
+  if (to.meta.can && !can(to.meta.can)) return { name: 'dashboard' }
   return true
 })
 

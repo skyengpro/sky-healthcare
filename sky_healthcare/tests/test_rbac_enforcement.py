@@ -141,6 +141,16 @@ class TestPatientAssignment(RoleCase):
 		run_as(self.admin, health.assign_patient, patient=patient, doctor=None)
 		self.assertIsNone(frappe.db.get_value("Patient", patient, health.ASSIGNED_DOCTOR))
 
+	def test_patients_without_a_doctor_are_listed_first(self):
+		self.patient_by(self.doctor)
+		waiting = self.patient_by(self.nurse)
+		assigned = [
+			bool(r.assigned_doctor) for r in run_as(self.admin, health.patient_assignments)["patients"]
+		]
+		self.assertEqual(assigned, sorted(assigned))
+		found = run_as(self.doctor, health.patient_assignments, search=waiting)["patients"]
+		self.assertEqual([(r.name, r.can_assign) for r in found], [(waiting, True)])
+
 	def test_a_doctor_cannot_leave_a_patient_without_a_doctor(self):
 		patient = self.patient_by(self.doctor)
 		with self.assertRaises(frappe.ValidationError):

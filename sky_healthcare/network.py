@@ -11,7 +11,7 @@ from frappe import _
 from frappe.utils import cint
 
 from sky_healthcare import centers, health, rbac, wards
-from sky_healthcare.api import APP_ROLES, _owner, _reads, _roles, _writes
+from sky_healthcare.api import APP_ROLES, _owner, _reads, _roles, _user_names, _writes
 
 # Roles the network admin gives to center staff, by ticking them. What each allows is in sky_healthcare.rbac.
 ASSIGNABLE_ROLES = rbac.CENTER_ROLES
@@ -245,15 +245,54 @@ def _role_list(roles):
 @frappe.whitelist()
 @_reads("network.manage")
 def staff_history(email: str):
-	"""Where a person worked, newest first."""
+	"""Where a person worked (kind "center") and how their roles changed (kind "roles"), newest first."""
 	if not _staff_rows(email):
 		frappe.throw(_("Staff member not found"), frappe.DoesNotExistError)
-	return frappe.get_all(
+	rows = frappe.get_all(
 		"Health Center Assignment",
 		filters={"user": email},
-		fields=["health_center", "from_datetime", "to_datetime", "assigned_by"],
-		order_by="from_datetime desc",
+		fields=["health_center", "from_datetime", "to_datetime", "assigned_by", "roles"],
 	)
+	for r in rows:
+		r.update(kind="center", at=r.from_datetime, roles=(r.roles or "").splitlines())
+	rows += _role_changes(email)
+	names = _user_names(r.assigned_by for r in rows)
+	for r in rows:
+		r.by = names.get(r.assigned_by, r.assigned_by)
+	return sorted(rows, key=lambda r: r["at"], reverse=True)
+
+
+def _role_changes(user):
+	"""Center roles given and taken, read from the change history Frappe keeps of every User.
+
+	Nothing else of that history is returned: it also holds the person's other fields and roles.
+	"""
+	out = []
+	for version in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": "User", "docname": user, "data": ["like", '%["roles",%']},
+		fields=["creation", "owner", "data"],
+		order_by="creation desc",
+		limit=MAX_PAGE,
+	):
+		data = json.loads(version.data)
+		added = {row.get("role") for table, row in data.get("added") or [] if table == "roles"}
+		removed = {row.get("role") for table, row in data.get("removed") or [] if table == "roles"}
+		for table, _idx, _name, changes in data.get("row_changed") or []:
+			for field, old, new in changes if table == "roles" else []:
+				if field == "role":
+					removed.add(old)
+					added.add(new)
+		# a role in both was only written again
+		given = [r for r in ASSIGNABLE_ROLES if r in added - removed]
+		taken = [r for r in ASSIGNABLE_ROLES if r in removed - added]
+		if given or taken:
+			out.append(
+				frappe._dict(
+					kind="roles", at=version.creation, added=given, removed=taken, assigned_by=version.owner
+				)
+			)
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
@@ -265,10 +304,12 @@ def save_staff(
 	roles: list | str | None = None,
 	password: str | None = None,
 	enabled: int | bool | str = 1,
+	confirm_admin: int | bool | str = 0,
 ):
 	"""Create or update a center user. A new center moves the person there; their past records stay where they were made.
 
 	Without `roles`, an existing user keeps theirs. A new user needs at least one.
+	Roles follow a person who moves. Clinic Admin gives authority over the new center, so it needs `confirm_admin`.
 	"""
 	roles = _role_list(roles) if roles is not None else None
 	if not center or not frappe.db.get_value("Health Center", center, "enabled"):
@@ -293,14 +334,27 @@ def save_staff(
 		roles = [r.role for r in user.get("roles", []) if r.role in ASSIGNABLE_ROLES]
 		if not roles:
 			frappe.throw(_("Please choose at least one role"))
+	held = {r.role for r in user.get("roles", [])}
+	was_in = None if user.is_new() else centers.user_center(user.name)
+	if (
+		was_in
+		and was_in != center
+		and rbac.CLINIC_ADMIN in held
+		and rbac.CLINIC_ADMIN in roles
+		and not cint(confirm_admin)
+	):
+		frappe.throw(_("Please confirm that this person also manages the new center, or remove that role."))
 	parts = (full_name or "").strip().split(" ", 1)
 	user.first_name = parts[0] or email
 	user.last_name = parts[1] if len(parts) > 1 else ""
 	user.enabled = cint(enabled)
-	keep = [r.role for r in user.get("roles", []) if r.role not in ASSIGNABLE_ROLES]
-	user.set("roles", [])
-	for r in [*keep, *roles]:
-		user.append("roles", {"role": r})
+	# only the roles that change are written, so the change history shows those alone
+	for row in list(user.get("roles", [])):
+		if row.role in ASSIGNABLE_ROLES and row.role not in roles:
+			user.remove(row)
+	for role in roles:
+		if role not in held:
+			user.append("roles", {"role": role})
 	if password:
 		user.new_password = password
 	user.flags.ignore_permissions = True

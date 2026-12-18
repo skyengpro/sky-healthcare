@@ -168,11 +168,17 @@ check(
 	found["total"] == 1 and (found["rows"][0]["name"], found["rows"][0]["center"]) == (patient, home),
 )
 fails("the network admin cannot open the file", lambda: net.get("health.patient", {"name": patient}), "403")
-moved = net.post("network.save_staff", {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke})
+transfer = {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke}
+fails(
+	"a center manager is not moved without confirming the role",
+	lambda: net.post("network.save_staff", transfer),
+	"manages the new center",
+)
+moved = net.post("network.save_staff", {**transfer, "confirm_admin": 1})
 check(
 	"the transfer is recorded", moved["moved"] is True and moved["roles"] == ["Clinic Staff", "Clinic Admin"]
 )
-history = net.get("network.staff_history", {"email": email})
+history = [h for h in net.get("network.staff_history", {"email": email}) if h["kind"] == "center"]
 check(
 	"the history keeps both centers, newest first",
 	[h["health_center"] for h in history] == [smoke, home]

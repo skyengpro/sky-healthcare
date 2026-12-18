@@ -30,6 +30,11 @@ class TestStockScreensHidePatients(RoleCase):
 			"movements": run_as(user, api.movements, medicine=self.medicine),
 			"medicine": run_as(user, api.medicine, self.medicine),
 			"dashboard": run_as(user, api.dashboard),
+			"medicines": run_as(user, api.medicines),
+			"expiring": run_as(user, api.expiring, days=3650),
+			"requests": run_as(user, api.requests),
+			"notifications": run_as(user, api.notifications),
+			"treatment types": run_as(user, health.procedure_templates),
 		}
 
 	def test_no_patient_name_or_id_reaches_the_stock_manager_or_the_clinic_admin(self):
@@ -39,6 +44,19 @@ class TestStockScreensHidePatients(RoleCase):
 					text = frappe.as_json(answer)
 					self.assertNotIn(self.first_name, text)
 					self.assertNotIn(self.patient, text)
+
+	def test_rows_from_before_treatments_hide_the_patient_too(self):
+		entry = frappe.db.get_value("Stock Entry", {"custom_recipient": ["like", f"%{self.first_name}%"]})
+		frappe.db.set_value("Stock Entry", entry, "custom_reason", "Dispensed to a patient")
+		self.addCleanup(frappe.db.set_value, "Stock Entry", entry, "custom_reason", api.TREATMENT_REASON)
+		for user in (self.stock, self.admin):
+			with self.subTest(user=user):
+				rows = run_as(user, api.movements, medicine=self.medicine)
+				self.assertIn("Dispensed to a patient", [r.reason for r in rows])
+				self.assertNotIn(self.first_name, frappe.as_json(rows))
+		self.assertIn(
+			self.first_name, frappe.as_json(run_as(self.nurse, api.movements, medicine=self.medicine))
+		)
 
 	def test_the_treatment_stays_visible_as_stock_used(self):
 		rows = run_as(self.stock, api.movements, medicine=self.medicine)
@@ -75,6 +93,17 @@ class TestPractitioners(RoleCase):
 		frappe.get_doc("User", user).remove_roles(rbac.NURSE)
 		health.sync_all_practitioners()
 		self.assertFalse(self.active(user))
+
+	def test_sync_all_leaves_a_practitioner_used_in_the_desk_only(self):
+		email = f"{frappe.generate_hash(length=10)}@example.com"
+		frappe.get_doc(
+			{"doctype": "User", "email": email, "first_name": "Desk", "send_welcome_email": 0}
+		).insert()
+		frappe.get_doc(
+			{"doctype": "Healthcare Practitioner", "first_name": "Desk", "status": "Active", "user_id": email}
+		).insert()
+		health.sync_all_practitioners()
+		self.assertTrue(self.active(email))
 
 	def test_only_doctors_can_be_chosen_for_a_consultation(self):
 		listed = {r.user_id for r in run_as(self.nurse, health.practitioners)}
