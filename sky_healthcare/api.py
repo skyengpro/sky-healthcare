@@ -29,6 +29,8 @@ REASONS = [
 	"Other authorized adjustment",
 ]
 URGENCY_DAYS = {"Routine": 14, "Urgent": 3, "Emergency": 0}
+# reason of the stock taken out by a treatment; its recipient is the patient's name
+TREATMENT_REASON = "Used in a procedure"
 
 
 # ------------------------------------------------------------------ access
@@ -1058,7 +1060,10 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 		):
 			bundle_batches[(b.voucher_no, b.item_code)] = b.batches
 	names = _user_names(r.owner for r in rows)
+	clinical = rbac.can("patient.read")
 	for r in rows:
+		if r.reason == TREATMENT_REASON and not clinical:
+			r.recipient = None  # the patient's name, for those who may read patient files only
 		r.cancelled = r.se_status == 2
 		if r.cancelled:
 			r.balance = None

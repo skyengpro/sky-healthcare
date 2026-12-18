@@ -181,7 +181,7 @@ import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
-import { dosageLabel, durationLabel } from '@/care'
+import { blankVitals, dosageLabel, durationLabel, VITAL_FIELDS } from '@/care'
 import { session } from '@/session'
 import { ui, H, openProcedure } from '@/ui'
 
@@ -200,16 +200,6 @@ const error = ref('')
 const lockedName = ref('')
 let seq = 0
 
-const VITAL_FIELDS = [
-  { key: 'temperature', label: 'Temperature', unit: '°C', hint: '37.0' },
-  { key: 'pulse', label: 'Pulse', unit: '/min', hint: '80' },
-  { key: 'bp_systolic', label: 'Blood pressure, high', unit: 'mmHg', hint: '120' },
-  { key: 'bp_diastolic', label: 'Blood pressure, low', unit: 'mmHg', hint: '80' },
-  { key: 'respiratory_rate', label: 'Breathing', unit: '/min', hint: '16' },
-  { key: 'weight', label: 'Weight', unit: 'kg', hint: '' },
-  { key: 'height', label: 'Height', unit: 'cm', hint: '' },
-]
-const blankVitals = () => Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, '']))
 const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], treatments: [] })
 
 const editing = ref(false)

@@ -103,6 +103,13 @@ function vitalsOf(v = {}) {
   return { temperature: v.temperature || '', pulse: v.pulse || '', bp, respiratory_rate: v.respiratory_rate || '', weight: v.weight || '', height: v.height || '' }
 }
 
+// a reading of vital signs waiting to be sent, as the patient file lists it
+function vitalsRow(i) {
+  const v = i.data.vitals || {}
+  return { name: i.localId || i.id, patient: i.data.patient, signs_date: i.data.date || localDate(i.at), signs_time: '', ...vitalsOf(v),
+    bp_systolic: v.bp_systolic || '', bp_diastolic: v.bp_diastolic || '', docstatus: 1, encounter: null, by: '', can_cancel: false, pending: true }
+}
+
 function consultationDetail(i, name, old = {}) {
   const d = i.data
   const row = consultationRow(i, name, old)
@@ -215,6 +222,9 @@ export function overlay(method, params, data, outbox) {
           return f ? { ...row, encounter_comment: f.data.notes || '', symptoms: f.data.symptoms || [], diagnoses: f.data.diagnoses || [], pending: true } : row
         }),
       ]
+      const readings = items.filter((i) => short(i.method) === 'save_vitals' && i.data.patient === name).map((i) => vitalsRow(i)).reverse()
+      const struck = new Set(items.filter((i) => short(i.method) === 'cancel_vitals').map((i) => i.data.name))
+      p.vitals = [...readings, ...(p.vitals || []).filter((v) => !struck.has(v.name))]
       const recorded = items.filter((i) => short(i.method) === 'record_procedure' && i.data.patient === name)
       p.procedures = [...recorded.map((i) => procedureRow(i, i.localId || i.id, p.patient_name)).reverse(), ...(p.procedures || [])]
       const moved = items.filter((i) => ['complete_procedure', 'cancel_procedure'].includes(short(i.method)))
@@ -285,7 +295,8 @@ export function overlay(method, params, data, outbox) {
 /** Waiting changes that belong to a patient (a consultation, a treatment), for the patient's file. */
 export function pendingForPatient(outbox, patient) {
   return live(outbox).filter(
-    (i) => (['save_consultation', 'record_procedure'].includes(short(i.method)) && i.data.patient === patient) || i.localId === patient,
+    (i) => (['save_consultation', 'record_procedure', 'save_vitals'].includes(short(i.method)) && i.data.patient === patient)
+      || (short(i.method) === 'cancel_vitals' && (i.meta || {}).patient === patient) || i.localId === patient,
   )
 }
 export const waitingTemplates = (outbox) => pendingOf(outbox, 'save_procedure_template')

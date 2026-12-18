@@ -21,6 +21,7 @@ from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from sky_healthcare import centers, rbac
 from sky_healthcare.api import (
+	TREATMENT_REASON,
 	_allocate,
 	_company,
 	_existing,
@@ -28,6 +29,7 @@ from sky_healthcare.api import (
 	_owner,
 	_reads,
 	_require,
+	_roles,
 	_submit,
 	_user_names,
 	_warehouse,
@@ -35,7 +37,7 @@ from sky_healthcare.api import (
 )
 
 ASSIGNED_DOCTOR = "custom_assigned_doctor"
-PROCEDURE_REASON = "Used in a procedure"
+PROCEDURE_REASON = TREATMENT_REASON
 PROCEDURE_GROUP = "Clinical Procedures"
 GENDERS = ["Female", "Male"]
 BLOOD_GROUPS = [
@@ -802,19 +804,29 @@ DURATIONS = ["1 Day", "2 Day", "3 Day", "5 Day", "1 Week", "2 Week", "1 Month"]
 VITALS = ("temperature", "pulse", "respiratory_rate", "bp_systolic", "bp_diastolic", "weight", "height")
 
 
-def sync_practitioner(user):
-	"""Every app user is also a Healthcare Practitioner, so any of them can run a consultation.
+def _holds_role(user, roles):
+	return bool(
+		frappe.db.exists("Has Role", {"parent": user, "parenttype": "User", "role": ["in", list(roles)]})
+	)
 
+
+def sync_practitioner(user):
+	"""Doctors and nurses are also Healthcare Practitioners in Frappe Health.
+
+	Anyone else keeps a practitioner they had, set to Disabled, because past records link to it.
 	Called when a user is created or changed in the app, and for all app users on update.
 	"""
 	if not has_health() or not frappe.db.exists("User", user):
 		return None
 	u = frappe.db.get_value("User", user, ["first_name", "last_name", "full_name", "enabled"], as_dict=True)
-	status = "Active" if u.enabled else "Disabled"
+	clinical = _holds_role(user, rbac.CLINICAL_ROLES)
+	status = "Active" if u.enabled and clinical else "Disabled"
 	name = frappe.db.get_value("Healthcare Practitioner", {"user_id": user}, "name")
 	if name:
 		frappe.db.set_value("Healthcare Practitioner", name, "status", status)
 		return name
+	if not clinical:
+		return None
 	doc = frappe.get_doc(
 		{
 			"doctype": "Healthcare Practitioner",
@@ -829,12 +841,18 @@ def sync_practitioner(user):
 
 
 def sync_all_practitioners():
-	users = frappe.get_all(
-		"Has Role",
-		filters={"role": ["in", list(rbac.CENTER_ROLES)], "parenttype": "User"},
-		pluck="parent",
+	users = set(
+		frappe.get_all(
+			"Has Role",
+			filters={"role": ["in", list(rbac.CENTER_ROLES)], "parenttype": "User"},
+			pluck="parent",
+		)
 	)
-	for user in set(users):
+	# someone who lost every center role keeps a practitioner that must be disabled too
+	users.update(
+		frappe.get_all("Healthcare Practitioner", filters={"user_id": ["is", "set"]}, pluck="user_id")
+	)
+	for user in users:
 		try:
 			sync_practitioner(user)
 		except Exception:
@@ -846,7 +864,7 @@ def _check_practitioner(practitioner):
 	user = frappe.db.get_value(
 		"Healthcare Practitioner", {"name": practitioner, "status": "Active"}, "user_id"
 	)
-	if not user or centers.user_center(user) != centers.name():
+	if not user or centers.user_center(user) != centers.name() or not _holds_role(user, (rbac.DOCTOR,)):
 		frappe.throw(_("Please choose the doctor for this consultation"))
 
 
@@ -918,8 +936,11 @@ def practitioners():
 	rows = frappe.db.sql(
 		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
-		where hp.status = 'Active' and u.{centers.FIELD} = %s order by hp.practitioner_name asc""",
-		centers.name(),
+		where hp.status = 'Active' and u.{centers.FIELD} = %s
+			and exists (select 1 from `tabHas Role` r
+				where r.parent = u.name and r.parenttype = 'User' and r.role = %s)
+		order by hp.practitioner_name asc""",
+		(centers.name(), rbac.DOCTOR),
 		as_dict=True,
 	)
 	me = frappe.session.user
@@ -1175,6 +1196,93 @@ def _edit_vitals(doc, vitals):
 	vs.save()
 
 
+VITAL_LABELS = {
+	"temperature": "Temperature",
+	"pulse": "Pulse",
+	"respiratory_rate": "Breathing",
+	"bp_systolic": "Blood pressure, high",
+	"bp_diastolic": "Blood pressure, low",
+	"weight": "Weight",
+	"height": "Height",
+}
+
+
+def _clean_vitals(vitals):
+	"""Readings typed by a nurse: each one a number above 0 (a comma is read as the decimal point)."""
+	data = {}
+	for key in VITALS:
+		raw = str((vitals or {}).get(key) or "").strip().replace(",", ".")
+		if not raw:
+			continue
+		try:
+			value = float(raw)
+		except ValueError:
+			value = 0
+		if not value > 0 or value == float("inf"):
+			frappe.throw(_("{0} must be a number above 0").format(_(VITAL_LABELS[key])))
+		data[key] = flt(value) if key in ("weight", "height") else raw
+	return data
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("vitals.write")
+def save_vitals(
+	patient: str,
+	vitals: dict | str | None = None,
+	date: str | None = None,
+	time: str | None = None,
+	client_id: str | None = None,
+):
+	"""Record vital signs outside a consultation, for example on a nurse's round. The reading is final."""
+	_require_health()
+	if done := _by_client_id("Vital Signs", client_id):
+		return {"name": done, "duplicate": True}
+	centers.check("Patient", patient, "Patient")
+	data = _clean_vitals(_loads(vitals))
+	if not data:
+		frappe.throw(_("Please enter at least one vital sign"))
+	day = getdate(date or nowdate())
+	if day > getdate(nowdate()):
+		frappe.throw(_("The date cannot be in the future"))
+	vs = frappe.get_doc(
+		{
+			"doctype": "Vital Signs",
+			"patient": patient,
+			"signs_date": day,
+			"signs_time": time or nowtime_str(),
+			"naming_series": "HLC-VTS-.YYYY.-",
+			"company": _company(),
+			"custom_client_id": client_id,
+			**data,
+		}
+	)
+	vs.flags.ignore_permissions = True
+	vs.insert()
+	vs.submit()
+	return {"name": vs.name}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("vitals.write")
+def cancel_vitals(name: str):
+	"""Take back a reading entered by mistake. Readings taken in a consultation change with the consultation."""
+	_require_health()
+	centers.check("Vital Signs", name, "Vital signs")
+	vs = frappe.get_doc("Vital Signs", name, for_update=True)
+	if vs.docstatus == 2:
+		return {"name": name}  # already cancelled
+	if vs.encounter:
+		frappe.throw(_("Change these vital signs from their consultation"))
+	if vs.owner != _owner() and rbac.DOCTOR not in _roles():
+		frappe.throw(
+			_("Only the person who recorded these vital signs or a doctor can cancel them."),
+			frappe.PermissionError,
+		)
+	vs.flags.ignore_permissions = True
+	vs.cancel()
+	return {"name": name}
+
+
 def nowtime_str():
 	return frappe.utils.nowtime().split(".")[0]
 
@@ -1271,12 +1379,19 @@ def _vitals_rows(filters):
 			"bmi",
 			"docstatus",
 			"encounter",
+			"owner",
 		],
 		order_by="signs_date desc, signs_time desc",
 		limit=50,
 	)
+	names = _user_names(r.owner for r in rows)
+	me, doctor = _owner(), rbac.DOCTOR in _roles()
 	for r in rows:
 		r.bp = r.bp or (f"{r.bp_systolic}/{r.bp_diastolic}" if r.bp_systolic and r.bp_diastolic else "")
+		r.by = names.get(r.owner, r.owner)
+		r.can_cancel = (
+			not r.encounter and r.docstatus == 1 and rbac.can("vitals.write") and (r.owner == me or doctor)
+		)
 	return rows
 
 

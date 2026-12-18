@@ -21,3 +21,15 @@ export const DOSAGE_LABELS = { 'Once Daily': 'Once a day', BID: 'Twice a day', T
 export const DURATION_LABELS = { '1 Day': '1 day', '2 Day': '2 days', '3 Day': '3 days', '5 Day': '5 days', '1 Week': '1 week', '2 Week': '2 weeks', '1 Month': '1 month' }
 export const dosageLabel = (v) => t(DOSAGE_LABELS[v] || v || '')
 export const durationLabel = (v) => t(DURATION_LABELS[v] || v || '')
+
+// vital signs as typed in a consultation or on a nurse's round (keys are Frappe Health's Vital Signs fields)
+export const VITAL_FIELDS = [
+  { key: 'temperature', label: 'Temperature', unit: '°C', hint: '37.0' },
+  { key: 'pulse', label: 'Pulse', unit: '/min', hint: '80' },
+  { key: 'bp_systolic', label: 'Blood pressure, high', unit: 'mmHg', hint: '120' },
+  { key: 'bp_diastolic', label: 'Blood pressure, low', unit: 'mmHg', hint: '80' },
+  { key: 'respiratory_rate', label: 'Breathing', unit: '/min', hint: '16' },
+  { key: 'weight', label: 'Weight', unit: 'kg', hint: '' },
+  { key: 'height', label: 'Height', unit: 'cm', hint: '' },
+]
+export const blankVitals = () => Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, '']))

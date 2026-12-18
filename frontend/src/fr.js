@@ -733,7 +733,7 @@ export default {
   "Symptoms": "Symptômes",
   "Temperature": "Température",
   "The patient will be listed for the doctor on that day.": "Le patient figurera sur la liste du médecin ce jour-là.",
-  "They are recorded during a consultation.": "Elles sont relevées pendant une consultation.",
+  "They are recorded during a consultation or on a round.": "Elles sont relevées pendant une consultation ou lors d’une tournée.",
   "Time": "Heure",
   "Timeline": "Chronologie",
   "To give": "À donner",
@@ -861,4 +861,13 @@ export default {
   "Left hospital": "Sorti de l’hôpital",
   "Was kept in hospital": "A été hospitalisé",
   "All patients": "Tous les patients",
+  // vital signs outside a consultation
+  "Record vital signs": "Relever les constantes",
+  "Vital signs recorded": "Constantes enregistrées",
+  "Please enter at least one vital sign": "Saisissez au moins une constante",
+  "{0} must be a number above 0": "{0} doit être un nombre supérieur à 0",
+  "Cancel this reading": "Annuler ce relevé",
+  "Cancel this reading?": "Annuler ce relevé ?",
+  "Use this for a reading entered by mistake. It leaves the patient file.": "Pour un relevé saisi par erreur. Il sort du dossier du patient.",
+  "Reading cancelled": "Relevé annulé",
 }

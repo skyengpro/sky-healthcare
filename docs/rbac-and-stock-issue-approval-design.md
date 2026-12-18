@@ -233,13 +233,19 @@ Goal: a person without `patient.read` never sees a patient's name or details, in
 
 | Place | What leaks | Change |
 |---|---|---|
-| `api._movements` (movements report, medicine history) | `custom_recipient` = patient name for treatments | Replace with "Patient (treatment)" when the caller lacks `patient.read`. Keep the link to the treatment only for those who have it |
+| `api._movements` (movements report, medicine history, dashboard "recent") | `custom_recipient` = patient name for treatments | Emptied when the caller lacks `patient.read`. The reason "Used in a procedure" already says what the stock was for |
 | `api.dashboard` | Recent consultations and treatments | Only with `patient.read`. Others get counts if they hold `care.counts` |
 | `health.care_summary` and notifications | Names in titles | Filter by capability when listing, the same way |
 | Excel export and print of reports | Same rows as the report | Built from the same filtered rows, so nothing to add if the report is filtered |
 | Healthcare Practitioner for every user | A practitioner profile for stock-only staff | `sync_practitioner` creates or keeps one only for Doctor or Nurse. Others are set to `Disabled`, not deleted, because past records link to them |
 
-Masking is done when rows are built, in one helper (`rbac.patient_label(row)`). Frappe's own field masking does not help here, as section 2 explains.
+Masking is done in `_movements` when rows are built, the one place stock rows carry a patient. Frappe's own field masking does not help here, as section 2 explains.
+
+The give-out "Note" is free text typed by the Stock Manager. It is not masked, so the screen should keep asking for a note, not a patient.
+
+### Vital signs taken by nurses
+
+Nurses hold `vitals.write`, but vital signs were saved only inside a consultation, which only doctors write. `health.save_vitals` records a reading outside a consultation. It is submitted at once, carries the center and a `custom_client_id` so a resent offline change is saved once, and accepts only numbers above 0. `health.cancel_vitals` takes back a reading entered by mistake. Only the person who recorded it or a doctor can do that, and a reading taken in a consultation changes only with its consultation.
 
 Done when a test user holding only Stock Manager reads every stock endpoint and no patient name or id appears in any answer.
 

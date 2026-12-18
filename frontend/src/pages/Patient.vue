@@ -13,6 +13,7 @@
         <template #actions>
           <Btn icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
           <Btn icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
+          <Btn v-if="can('vitals.write')" icon="lucide-activity" :label="t('Record vital signs')" @click="recordingVitals = true" />
           <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
         </template>
       </PageHeader>
@@ -124,15 +125,22 @@
           </div>
 
           <div v-else-if="tab === 'vitals'" class="surface overflow-x-auto">
-            <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation.')" />
+            <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation or on a round.')">
+              <Btn v-if="can('vitals.write')" variant="primary" icon="lucide-plus" :label="t('Record vital signs')" @click="recordingVitals = true" />
+            </EmptyState>
             <table v-else class="w-full text-left text-[13.5px]">
               <thead><tr class="border-b border-line text-[12px] text-ink-mute">
                 <th class="py-3 pl-5 pr-3 font-medium">{{ t('Date') }}</th><th class="px-3 py-3 font-medium">{{ t('Temperature') }}</th><th class="px-3 py-3 font-medium">{{ t('Pulse') }}</th>
-                <th class="px-3 py-3 font-medium">{{ t('Blood pressure') }}</th><th class="px-3 py-3 font-medium">{{ t('Weight') }}</th><th class="py-3 pl-3 pr-5 font-medium">{{ t('Height') }}</th></tr></thead>
+                <th class="px-3 py-3 font-medium">{{ t('Blood pressure') }}</th><th class="px-3 py-3 font-medium">{{ t('Weight') }}</th><th class="px-3 py-3 font-medium">{{ t('Height') }}</th><th class="py-3 pl-3 pr-5 font-medium">{{ t('By') }}</th></tr></thead>
               <tbody><tr v-for="v in p.vitals" :key="v.name" class="border-b border-line/70 last:border-0">
                 <td class="whitespace-nowrap py-3 pl-5 pr-3 text-ink-mute">{{ date(v.signs_date) }}</td>
                 <td class="px-3 py-3 tabular">{{ v.temperature ? v.temperature + ' °C' : '—' }}</td><td class="px-3 py-3 tabular">{{ v.pulse || '—' }}</td>
-                <td class="px-3 py-3 tabular">{{ v.bp || '—' }}</td><td class="px-3 py-3 tabular">{{ v.weight ? v.weight + ' kg' : '—' }}</td><td class="py-3 pl-3 pr-5 tabular">{{ v.height ? v.height + ' cm' : '—' }}</td>
+                <td class="px-3 py-3 tabular">{{ v.bp || '—' }}</td><td class="px-3 py-3 tabular">{{ v.weight ? v.weight + ' kg' : '—' }}</td><td class="px-3 py-3 tabular">{{ v.height ? v.height + ' cm' : '—' }}</td>
+                <td class="whitespace-nowrap py-3 pl-3 pr-5 text-ink-mute">
+                  <PendingTag :show="!!v.pending" />{{ v.by || '' }}
+                  <button v-if="v.can_cancel" class="ml-2 align-middle text-ink-faint hover:text-alert" :title="t('Cancel this reading')" @click="cancelVitals(v)">
+                    <span class="lucide-undo-2 size-4" /></button>
+                </td>
               </tr></tbody>
             </table>
           </div>
@@ -161,6 +169,7 @@
           </div>
         </aside>
       </div>
+      <VitalsDialog v-model:open="recordingVitals" :patient="p.name" :patient-name="p.patient_name" />
       <DischargeDialog v-model:open="discharging" :stay="p.in_hospital" :pending="p.treatments_requested" />
     </template>
   </div>
@@ -173,7 +182,7 @@ import { pendingForPatient } from '@/offline/pending'
 import { net } from '@/api'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { toast } from 'frappe-ui'
+import { dialog, toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -181,11 +190,14 @@ import ProcedureCard from '@/components/ProcedureCard.vue'
 import ConsultationCard from '@/components/ConsultationCard.vue'
 import DischargeDialog from '@/components/DischargeDialog.vue'
 import InHospitalTag from '@/components/InHospitalTag.vue'
-import { get } from '@/api'
+import VitalsDialog from '@/components/VitalsDialog.vue'
+import { get, write } from '@/api'
+import { saved } from '@/offline/notify'
+import { can } from '@/session'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
 import { ageLabel, blood, dosageLabel, durationLabel, usedLine } from '@/care'
-import { ui, H, openPatient, openProcedure } from '@/ui'
+import { changed, ui, H, openPatient, openProcedure } from '@/ui'
 
 const props = defineProps({ name: String })
 const waitingHere = computed(() => pendingForPatient(net.outbox, props.name))
@@ -205,6 +217,24 @@ const tabs = computed(() => [
 // a patient made on this device has no stays yet (they come from the server only)
 const stays = computed(() => p.value.stays || [])
 const discharging = ref(false)
+const recordingVitals = ref(false)
+
+function cancelVitals(v) {
+  dialog.confirm({
+    title: t('Cancel this reading?'),
+    message: t('Use this for a reading entered by mistake. It leaves the patient file.'),
+    confirmLabel: t('Cancel this reading'),
+    onConfirm: async () => {
+      try {
+        const res = await write(H('cancel_vitals'), { name: v.name }, t('Cancel this reading'), { summary: p.value.patient_name, meta: { patient: p.value.name } })
+        saved(res, t('Reading cancelled'))
+        changed()
+      } catch (e) {
+        toast.error(e.message)
+      }
+    },
+  })
+}
 const lastVitals = computed(() => {
   const v = p.value.vitals[0]
   return [{ label: 'Temperature', value: v.temperature, unit: '°C' }, { label: 'Pulse', value: v.pulse, unit: '/min' }, { label: 'Blood pressure', value: v.bp, unit: 'mmHg' },

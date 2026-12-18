@@ -42,7 +42,7 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
   Patients; treatment types are Clinical Procedure Templates; treatments are Clinical Procedures;
   consultations are Patient Encounters; prescriptions are Medication Requests; treatments asked in a
   consultation are Service Requests; hospital stays are Inpatient Records; wards and beds are Healthcare
-  Service Units. Every user created in the app also gets a Healthcare Practitioner.
+  Service Units. Every doctor and nurse created in the app also gets a Healthcare Practitioner.
 - **One rule joins both:** medicine only leaves the stock for a reason, and a patient only receives
   medicine through a treatment. A finished consultation is locked. A prescription does not move stock.
 

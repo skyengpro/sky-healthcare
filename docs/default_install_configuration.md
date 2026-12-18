@@ -110,7 +110,7 @@ Local changes to these are kept.
 - Item groups under `Medicine`, the `Clinical Procedures` item group and the units of measure
 - The `Medical Store` warehouse, on first install only, and the store of each new center
 - The medical stock account, when the chart has no stock account (see [Stock accounts](#stock-accounts))
-- A Medication for each medicine and a Healthcare Practitioner for each app user
+- A Medication for each medicine and a Healthcare Practitioner for each doctor and nurse. Someone who loses both roles keeps their practitioner, set to Disabled, because past records link to it
 - The Healthcare Service Unit Type `Inpatient Bed` (inpatient occupancy, not billable)
 
 `sky_healthcare.setup.site.setup` is a separate command. Only that command sets the date and number formats and disables public sign-up.

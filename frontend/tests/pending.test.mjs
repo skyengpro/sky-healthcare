@@ -163,3 +163,16 @@ test('finishing a planned treatment offline uses up the medicines it names', () 
   assert.equal(moves.length, 1)
   assert.equal(moves[0].qty, 3)
 })
+
+test('vital signs taken offline appear first in the file, and a cancelled reading leaves it', () => {
+  const file = { name: 'P1', patient_name: 'Awa', procedures: [], consultations: [], prescriptions: [], treatments_requested: [],
+    vitals: [{ name: 'VS-1', signs_date: '2026-12-01', temperature: '38', bp: '' }, { name: 'VS-2', signs_date: '2026-11-01', temperature: '37', bp: '' }] }
+  const reading = item('save_vitals', { patient: 'P1', date: '2026-12-18', vitals: { temperature: '37.5', bp_systolic: '120', bp_diastolic: '80' } })
+  const cancel = item('cancel_vitals', { name: 'VS-1' }, { meta: { patient: 'P1' } })
+  const out = overlay('patient', { name: 'P1' }, file, [reading, cancel])
+  assert.deepEqual(out.vitals.map((v) => v.name), [reading.id, 'VS-2'])
+  assert.equal(out.vitals[0].bp, '120/80')
+  assert.equal(out.vitals[0].pending, true)
+  assert.equal(out.vitals[0].can_cancel, false)
+  assert.equal(pendingForPatient([reading, cancel], 'P1').length, 2)
+})

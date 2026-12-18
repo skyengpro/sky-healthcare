@@ -13,6 +13,8 @@ export const session = reactive({
   center: null,
   blocked: '',
   roles: [],
+  // what this person may do here (sky_healthcare.rbac); the server checks again on every call
+  capabilities: [],
   isAdmin: false,
   company: null,
   currency: 'XAF',
@@ -76,6 +78,7 @@ export async function loadSession() {
         center: boot.center || null,
         blocked: boot.message || '',
         roles: boot.roles || [],
+        capabilities: boot.capabilities || [],
         isAdmin: !!boot.is_admin,
         company: boot.company,
         currency: boot.currency || 'XAF',
@@ -139,3 +142,5 @@ export function confirmLogout() {
     onConfirm: logout,
   })
 }
+
+export const can = (cap) => session.capabilities.includes(cap)
