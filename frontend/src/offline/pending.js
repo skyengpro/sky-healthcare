@@ -22,7 +22,7 @@ function stockDeltas(items) {
   for (const i of items) {
     const m = short(i.method)
     if (m === 'add_stock') add(i.data.medicine, num(i.data.qty))
-    else if (m === 'give_out') add(i.data.medicine, -num(i.data.qty))
+    // give_out only asks: the stock stays as it is until a clinic administrator approves
     else if (m === 'record_procedure' && i.data.complete) for (const r of i.data.items || []) add(r.medicine, -num(r.qty))
     // finishing a planned treatment: the medicines it uses are named by the screen that asked (meta.items)
     else if (m === 'complete_procedure') for (const r of (i.meta || {}).items || []) add(r.medicine, -num(r.qty))
@@ -150,7 +150,6 @@ function movementRows(items, filter = {}) {
   for (const i of items) {
     const m = short(i.method)
     if (m === 'add_stock') push(i, 'in', i.data.medicine, i.data.qty, 'Received')
-    else if (m === 'give_out') push(i, 'out', i.data.medicine, i.data.qty, i.data.reason, i.data.recipient)
     else if (m === 'record_procedure' && Number(i.data.complete)) for (const r of i.data.items || []) push(i, 'out', r.medicine, r.qty, 'Used in a procedure', (i.meta || {}).patient_name)
     else if (m === 'complete_procedure') for (const r of (i.meta || {}).items || []) push(i, 'out', r.medicine, r.qty, 'Used in a procedure', (i.meta || {}).patient_name)
   }

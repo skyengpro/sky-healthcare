@@ -163,6 +163,14 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Small Text",
 			"insert_after": "custom_urgency",
 		},
+		# the note of an issue request, copied to its Stock Entry when it is approved
+		{
+			"fieldname": "custom_recipient",
+			"label": "Recipient",
+			"fieldtype": "Data",
+			"depends_on": "eval:doc.material_request_type == 'Material Issue'",
+			"insert_after": "custom_reason",
+		},
 		{
 			"fieldname": "custom_client_id",
 			"label": "Client ID",
@@ -171,7 +179,7 @@ CUSTOM_FIELDS = {
 			"read_only": 1,
 			"no_copy": 1,
 			"search_index": 1,
-			"insert_after": "custom_reason",
+			"insert_after": "custom_recipient",
 		},
 		{
 			"fieldname": "custom_rejected",
@@ -190,7 +198,7 @@ CUSTOM_FIELDS = {
 			"allow_on_submit": 1,
 			"insert_after": "custom_rejected",
 		},
-		# "2026-001": numbered per year, set when the request is created (sky_healthcare.api.number_request)
+		# "2026-001", or "SKY-MI-2026-001" for an issue: numbered per year, set when the request is created (sky_healthcare.api.number_request)
 		{
 			"fieldname": "custom_request_number",
 			"label": "Request No.",

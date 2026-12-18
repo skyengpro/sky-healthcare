@@ -10,7 +10,7 @@ from frappe.utils.password import check_password, update_password
 
 from sky_healthcare import api, health, wards
 from sky_healthcare.setup import install
-from sky_healthcare.tests.utils import make_medicine, make_patient, make_staff, receive, run_as, unique
+from sky_healthcare.tests.utils import issue, make_medicine, make_patient, make_staff, receive, run_as, unique
 
 
 class TestRequiredApps(IntegrationTestCase):
@@ -55,7 +55,7 @@ class TestSiteSettings(IntegrationTestCase):
 		medicine = run_as(staff, make_medicine)
 		run_as(staff, receive, medicine, days_to_expiry=300)
 		first = run_as(staff, receive, medicine, days_to_expiry=100)["batch"]
-		result = run_as(staff, api.give_out, medicine=medicine, qty=5, reason="Other authorized adjustment")
+		result = issue(medicine, 5, reason="Other authorized adjustment", user=staff)
 		self.assertEqual(result["batches"], [first])
 
 	def test_consultation_is_saved_without_an_appointment(self):

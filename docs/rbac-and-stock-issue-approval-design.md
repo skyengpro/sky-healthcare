@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1 to 5 are built. Phases 6 and 7 are not started. Phase 8 has the server tests of the built phases |
+| Status | Phases 1 to 6 are built. Phase 7 is started: the Give out page and the offline copy no longer lower the stock, but there is no screen to approve yet, so Phase 6 must not be deployed without Phase 7. Phase 8 has the server tests of the built phases |
 | Date | 2026-12-18 |
 | Branch | `docs/rbac-stock-approval-design`, from `upstream/develop` (`c098f39`) |
 | Builds on | `feat/multi-center` (health centers, network admin space, staff transfers), which must be merged first |
@@ -341,6 +341,28 @@ Where it touches the existing code:
 ### Who approves in a center with one administrator
 
 A Clinic Admin never asks for an issue (D10), so the question of approving one's own issue does not arise for a center with one administrator.
+
+### As built
+
+In `api.py`, section "stock issues". The endpoints:
+
+| Endpoint | Capability | What it does |
+|---|---|---|
+| `give_out` | `issue.request` | Creates the request. A `client_id` already recorded as a Stock Entry by the former version is recognised, so a device that retries does not ask again |
+| `issues` | `issue.request` or `issue.approve` | The list: waiting first, then newest. Says who asked, decided and cancelled, and what the caller may do |
+| `change_issue` | `issue.request` or `issue.approve` | While waiting. The requester changes quantity, reason and note |
+| `withdraw_issue` | `issue.request` or `issue.approve` | While waiting. The request is kept as cancelled |
+| `decide_issue` | `issue.approve` | Approve or reject |
+| `cancel_issue` | `issue.approve` | After approval, with a reason. Cancels the Stock Entry and the request |
+
+Points that go further than the plan above:
+
+- A Clinic Admin may only lower the quantity of someone else's request. Raising it, or changing its reason, and then approving would let one person give out stock alone, against D3 and D10.
+- `decide_issue` takes an optional `seen`, the `modified` time of the request on the administrator's screen. A request changed since then is refused, so nobody approves a quantity they did not read. The Phase 7 screen must send it.
+- The stock leaves on the day of the approval. The day of the request is kept as the request's own date.
+- Expired and valid stock are counted apart, both for what is available and for what already waits. `medicines` and `medicine` return `waiting_out` and `waiting_out_expired`.
+- Purchase and issue requests are refused by each other's endpoints.
+- `decide_request` read the request again after locking it. On a MariaDB without `innodb_snapshot_isolation` that second read could return the old row, so two decisions could both pass. Both kinds now read the row under the lock (`_locked_request`), and an approval also locks the stock of its products (`_lock_stock`), so two requests never count on the same units.
 
 Done when: an issue request changes no stock; an approval by another Clinic Admin moves exactly the approved quantity from batches chosen at approval; a self-approval, a second approval and an approval beyond the stock are all refused; two simultaneous approvals produce one Stock Entry.
 

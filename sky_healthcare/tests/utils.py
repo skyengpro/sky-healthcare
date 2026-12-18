@@ -89,6 +89,12 @@ def receive(medicine, days_to_expiry=300, qty=10):
 	)
 
 
+def issue(medicine, qty, reason="Damaged stock", user=None, center=None):
+	"""Take stock out the way the app does: `user` asks, another person approves. Returns the approval."""
+	request = run_as(user or "Administrator", api.give_out, medicine=medicine, qty=qty, reason=reason)
+	return run_as(make_staff("Clinic Admin", center), api.decide_issue, request["request"], "approve")
+
+
 def run_as(user, function, *args, **kwargs):
 	frappe.set_user(user)
 	try:

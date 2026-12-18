@@ -80,6 +80,8 @@ Rules worth knowing:
 
 ## Limits
 
+- Asking to give stock out works offline, but it does not lower the stock on the device: the stock changes when a clinic administrator
+  approves, which needs a connection.
 - The dashboard follows waiting stock and requests, but reports, notifications and the expiry dates of waiting stock do not.
 - A consultation or treatment made offline cannot be edited in every way: edit, finish, complete, cancel and discard work; other changes
   wait until it is sent.

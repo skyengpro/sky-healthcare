@@ -1,6 +1,6 @@
 <template>
   <div>
-    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Record medicines and consumables that leave the store without a patient: damaged, expired or adjusted.')">
+    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Ask for medicines and consumables to leave the store without a patient: damaged, expired or adjusted. A clinic administrator approves.')">
       <template v-if="session.health" #meta>
         <p class="mt-2 flex items-center gap-1.5 text-[13px] text-ink-mute">
           <span class="lucide-info size-3.5 shrink-0" /> {{ t('Medicine given to a patient is recorded as a treatment.') }}
@@ -61,7 +61,7 @@
         </p>
         <div class="mt-7 flex justify-end gap-2 border-t border-line pt-5">
           <Btn variant="ghost" :label="t('Clear')" @click="reset" />
-          <Btn type="submit" variant="primary" size="lg" icon="lucide-check" :loading="saving" :label="t('Record stock out')" />
+          <Btn type="submit" variant="primary" size="lg" icon="lucide-check" :loading="saving" :label="t('Ask to give out')" />
         </div>
       </form>
 
@@ -115,7 +115,10 @@ const error = ref('')
 const recent = ref([])
 
 const expiredReason = computed(() => form.reason === 'Expired stock')
-const available = computed(() => (picked.value ? (expiredReason.value ? picked.value.expired_qty : picked.value.stock - picked.value.expired_qty) : 0))
+// asked for already and still waiting for approval: kept on the shelf, but not to be asked for twice
+const waitingExpired = computed(() => picked.value?.waiting_out_expired || 0)
+const waitingValid = computed(() => (picked.value?.waiting_out || 0) - waitingExpired.value)
+const available = computed(() => (picked.value ? (expiredReason.value ? picked.value.expired_qty - waitingExpired.value : picked.value.stock - picked.value.expired_qty - waitingValid.value) : 0))
 
 const step = (d) => (form.qty = Math.max(1, (Number(form.qty) || 0) + d))
 function reset() {
@@ -135,7 +138,7 @@ async function save() {
   try {
     const name = picked.value?.name || form.medicine
     const res = await write('give_out', { ...form }, t('Give out'), { summary: `${name} × ${num(form.qty)}`, meta: { medicine_name: name } })
-    saved(res, t('Stock out recorded'), `${num(form.qty)} × ${name}`)
+    saved(res, t('Sent for approval'), t('{0} × {1}. The stock changes when a clinic administrator approves.', num(form.qty), name))
     reset()
     changed()
   } catch (e) {

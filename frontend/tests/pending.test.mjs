@@ -12,16 +12,23 @@ test('nothing waiting: data is returned as it is', () => {
   assert.equal(overlay('medicines', {}, data, []), data)
 })
 
+const treat = (qty) => item('health.record_procedure', { complete: 1, items: [{ medicine: 'Para', qty }] })
+
 test('stock in and out move the numbers, and the status follows', () => {
-  const out = [item('sky_healthcare.api.give_out', { medicine: 'Para', qty: 8 })]
+  const out = [treat(8)]
   const [row] = overlay('medicines', {}, [med], out)
   assert.equal(row.stock, 2)
   assert.equal(row.status, 'low')
   assert.equal(row.pending, true)
   const more = [...out, item('add_stock', { medicine: 'Para', qty: 30 })]
   assert.equal(overlay('medicines', {}, [med], more)[0].stock, 32)
-  const all = [item('give_out', { medicine: 'Para', qty: 99 })]
-  assert.equal(overlay('medicines', {}, [med], all)[0].status, 'out')
+  assert.equal(overlay('medicines', {}, [med], [treat(99)])[0].status, 'out')
+})
+
+test('asking to give stock out moves nothing: an administrator has to approve first', () => {
+  const ask = [item('sky_healthcare.api.give_out', { medicine: 'Para', qty: 8, reason: 'Damaged stock' })]
+  assert.equal(overlay('medicines', {}, [med], ask)[0].stock, 10)
+  assert.deepEqual(overlay('movements', { kind: 'out' }, [], ask), [])
 })
 
 test('stock is never counted twice when code and name are the same text', () => {
@@ -62,13 +69,13 @@ test('the page of a medicine made offline is built from the waiting change', () 
 
 test('stock movements made offline are listed first, tagged as waiting', () => {
   const rows = overlay('movements', { kind: 'out' }, [{ date: '2026-01-01', medicine: 'Para', qty: 1, direction: 'out' }], [
-    item('give_out', { medicine: 'Para', qty: 4, reason: 'Damaged stock' }),
+    treat(4),
     item('add_stock', { medicine: 'Para', qty: 9 }),
   ])
   assert.equal(rows.length, 2)
   assert.equal(rows[0].qty, 4)
   assert.equal(rows[0].pending, true)
-  const onlyOther = overlay('movements', { kind: 'out', medicine: 'Other' }, [], [item('give_out', { medicine: 'Para', qty: 4 })])
+  const onlyOther = overlay('movements', { kind: 'out', medicine: 'Other' }, [], [treat(4)])
   assert.equal(onlyOther.length, 0)
 })
 
@@ -155,14 +162,14 @@ test('medical requests: a new one is listed first, a changed one replaces the se
 
 test('the dashboard counts follow the waiting changes', () => {
   const data = { counts: { units: 100, medicines: 10, pending: 1 } }
-  const out = overlay('dashboard', {}, data, [item('add_stock', { medicine: 'Para', qty: 20 }), item('give_out', { medicine: 'Para', qty: 5 }), item('save_medicine', { name: 'N', category: 'A', unit: 'Tablet' }, { localId: 'local:m' }), item('request_stock', { items: [{ medicine: 'Para', qty: 1 }] })])
+  const out = overlay('dashboard', {}, data, [item('add_stock', { medicine: 'Para', qty: 20 }), item('give_out', { medicine: 'Para', qty: 5 }), treat(5), item('save_medicine', { name: 'N', category: 'A', unit: 'Tablet' }, { localId: 'local:m' }), item('request_stock', { items: [{ medicine: 'Para', qty: 1 }] })])
   assert.equal(out.counts.units, 115)
   assert.equal(out.counts.medicines, 11)
   assert.equal(out.counts.pending, 2)
 })
 
 test('changes that failed or are not waiting any more are not shown', () => {
-  const failed = item('give_out', { medicine: 'Para', qty: 8 }, { status: 'failed' })
+  const failed = item('add_stock', { medicine: 'Para', qty: 8 }, { status: 'failed' })
   assert.equal(overlay('medicines', {}, [med], [failed])[0].stock, 10)
 })
 

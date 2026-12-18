@@ -339,12 +339,13 @@ export default {
   'Patient name or file number': 'Nom ou numéro de dossier du patient',
   Optional: 'Facultatif',
   Clear: 'Effacer',
-  'Record stock out': 'Enregistrer la sortie',
+  'Ask to give out': 'Demander la sortie',
   'Given out recently': 'Sorties récentes',
   'Nothing given out yet': 'Aucune sortie pour l’instant',
   'Only {0} expired units are in stock.': 'Seulement {0} unités périmées en stock.',
   'Not enough valid stock. Only {0} available.': 'Stock valide insuffisant. Seulement {0} disponible(s).',
-  'Stock out recorded': 'Sortie enregistrée',
+  'Sent for approval': 'Envoyée pour approbation',
+  '{0} × {1}. The stock changes when a clinic administrator approves.': '{0} × {1}. Le stock change quand un administrateur de la clinique approuve.',
   Received: 'Réception',
 
   // requests
@@ -653,7 +654,7 @@ export default {
   "Keep it": "Le garder",
   "Please give the reason for cancelling.": "Veuillez indiquer la raison de l\u2019annulation.",
   "The medicines are back in stock.": "Les m\u00e9dicaments sont de retour en stock.",
-  "Record medicines and consumables that leave the store without a patient: damaged, expired or adjusted.": "Enregistrez les médicaments et consommables qui sortent du stock sans patient : abîmés, périmés ou ajustés.",
+  "Ask for medicines and consumables to leave the store without a patient: damaged, expired or adjusted. A clinic administrator approves.": "Demandez la sortie de médicaments et consommables sans patient : abîmés, périmés ou ajustés. Un administrateur de la clinique approuve.",
   "Medicine given to a patient is recorded as a treatment.": "Un m\u00e9dicament donn\u00e9 \u00e0 un patient s\u2019enregistre dans un soin.",
   "Open treatments": "Ouvrir les soins",
   // consultations and appointments

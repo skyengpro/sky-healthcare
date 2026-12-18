@@ -7,6 +7,7 @@ from sky_healthcare import api, centers, health, network
 from sky_healthcare.tests.utils import (
 	CENTER_DETAILS,
 	ensure_stock_adjustment_account,
+	issue,
 	make_center,
 	make_medicine,
 	make_staff,
@@ -84,7 +85,7 @@ class TestCenterIsolation(IntegrationTestCase):
 		for user, qty in ((self.north_staff, 5), (self.south_staff, 8)):
 			run_as(user, api.add_stock, medicine=self.medicine, qty=qty, expiry=expiry, lot=lot)
 
-		run_as(self.south_staff, api.give_out, medicine=self.medicine, qty=3, reason="Damaged stock")
+		issue(self.medicine, 3, user=self.south_staff, center=self.south)
 
 		self.assertEqual(frappe.db.get_value("Batch", lot, "batch_qty"), 10)  # ERPNext's site-wide total
 		for user, center, qty in ((self.north_staff, self.north, 5), (self.south_staff, self.south, 5)):

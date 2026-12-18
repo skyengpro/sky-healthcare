@@ -15,7 +15,7 @@ from urllib.parse import unquote
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, flt, getdate, nowdate
+from frappe.utils import add_days, cint, flt, get_datetime, getdate, nowdate
 
 from sky_healthcare import rbac
 
@@ -259,6 +259,19 @@ def _existing(doctype, client_id):
 		return frappe.db.get_value(doctype, filters, "name")
 
 
+@contextmanager
+def _one_at_a_time():
+	"""Tell the person to try again when someone else changed the same records at the same moment."""
+	try:
+		yield
+	except (frappe.QueryDeadlockError, frappe.QueryTimeoutError):
+		_changed_meanwhile()
+
+
+def _changed_meanwhile():
+	frappe.throw(_("Someone else changed this at the same moment. Please try again."))
+
+
 # ------------------------------------------------------------------ boot
 
 
@@ -400,7 +413,11 @@ def _medicine_rows(search=None, category=None, name=None):
 	by_item = {}
 	for b in _batches(name):
 		by_item.setdefault(b.item, []).append(b)
+	waiting = _waiting_out(name)
 	for r in rows:
+		# asked for and not decided yet: still in the stock, shown next to it
+		held = waiting.get(r.code) or frappe._dict(valid=0, expired=0)
+		r.waiting_out, r.waiting_out_expired = held.valid + held.expired, held.expired
 		r.kind = kinds[r.category]
 		r.needs_expiry = _needs_expiry(r.kind, r.pop("has_expiry_date"))
 		batches = [b for b in by_item.get(r.code, []) if b.expiry_date]
@@ -414,6 +431,10 @@ def _medicine_rows(search=None, category=None, name=None):
 def _needs_expiry(kind, has_expiry_date):
 	"""Medicines always have an expiry date. A consumable (gloves, gauze) may have none."""
 	return kind == "medicine" or bool(has_expiry_date)
+
+
+def _is_expired(batch):
+	return bool(batch.expiry_date and getdate(batch.expiry_date) < getdate())
 
 
 def _batches(medicine=None):
@@ -791,22 +812,16 @@ def add_stock(
 	return {"stock_entry": se.name, "batch": batch}
 
 
+def _usable_batches(medicine, expired):
+	return [b for b in _batches(medicine) if _is_expired(b) == expired]
+
+
 def _allocate(medicine, qty, expired):
 	"""Pick batches for a stock out. Earliest expiry first; expired batches only when throwing expired stock away."""
-	today = getdate()
-	batches = _batches(medicine)
-	usable = [b for b in batches if bool(b.expiry_date and getdate(b.expiry_date) < today) == expired]
+	usable = _usable_batches(medicine, expired)
 	available = sum(flt(b.qty) for b in usable)
 	if qty > available + 1e-9:
-		if expired:
-			frappe.throw(
-				_("Only {0} expired units of this medicine are in stock.").format(frappe.format(available))
-			)
-		frappe.throw(
-			_("Not enough valid stock. Only {0} available (expired stock cannot be given out).").format(
-				frappe.format(available)
-			)
-		)
+		_not_enough(available, expired)
 	plan, left = [], qty
 	for b in usable:
 		take = min(left, flt(b.qty))
@@ -816,6 +831,73 @@ def _allocate(medicine, qty, expired):
 		if left <= 0:
 			break
 	return plan
+
+
+def _not_enough(available, expired, waiting=0):
+	available = frappe.format(max(available, 0))
+	if waiting:
+		frappe.throw(
+			_("Only {0} more can be asked for: {1} are already waiting for approval.").format(
+				available, frappe.format(waiting)
+			)
+		)
+	if expired:
+		frappe.throw(_("Only {0} expired units of this medicine are in stock.").format(available))
+	frappe.throw(
+		_("Not enough valid stock. Only {0} available (expired stock cannot be given out).").format(available)
+	)
+
+
+# ------------------------------------------------------------------ stock issues (give out)
+#
+# Giving stock out takes two people: a stock manager asks, a clinic administrator approves. The request is a
+# draft ERPNext Material Request of type "Material Issue"; the stock moves when it is approved, not before.
+
+ISSUE = "Material Issue"
+EXPIRED_REASON = "Expired stock"
+
+
+def _waiting_out(medicine=None, without=None):
+	"""{medicine: {valid, expired}}: quantities of this center asked for and not decided yet."""
+	rows = frappe.db.sql(
+		"""
+		select mri.item_code,
+			sum(case when mr.custom_reason = %(expired)s then 0 else mri.stock_qty end) as valid,
+			sum(case when mr.custom_reason = %(expired)s then mri.stock_qty else 0 end) as expired
+		from `tabMaterial Request` mr join `tabMaterial Request Item` mri on mri.parent = mr.name
+		where mr.material_request_type = %(issue)s and mr.docstatus = 0 and mr.custom_rejected = 0
+			and mr.custom_health_center = %(center)s
+			and (%(medicine)s is null or mri.item_code = %(medicine)s)
+			and (%(without)s is null or mr.name <> %(without)s)
+		group by mri.item_code
+		""",
+		{
+			"issue": ISSUE,
+			"expired": EXPIRED_REASON,
+			"center": centers.name(),
+			"medicine": medicine or None,
+			"without": without or None,
+		},
+		as_dict=True,
+	)
+	return {r.item_code: frappe._dict(valid=flt(r.valid), expired=flt(r.expired)) for r in rows}
+
+
+def _check_issue(medicine, qty, reason, without=None):
+	"""Refuse an issue request that could not be approved as things stand now.
+
+	Nothing is reserved, so this only helps the person who asks. The check that counts is made at approval.
+	"""
+	if qty <= 0:
+		frappe.throw(_("Quantity must be more than 0"))
+	if reason not in REASONS:
+		frappe.throw(_("Please choose a reason"))
+	expired = reason == EXPIRED_REASON
+	held = _waiting_out(medicine, without).get(medicine)
+	waiting = (held.expired if expired else held.valid) if held else 0
+	available = sum(flt(b.qty) for b in _usable_batches(medicine, expired)) - waiting
+	if qty > available + 1e-9:
+		_not_enough(available, expired, waiting)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -828,42 +910,265 @@ def give_out(
 	date: str | None = None,
 	client_id: str | None = None,
 ):
-	"""Record stock leaving the store. Valid (unexpired) batches with the earliest expiry go first."""
+	"""Ask for stock to leave the store. Nothing moves until a clinic administrator approves (`decide_issue`).
+
+	`date` is the day the person asked, which is earlier than today for a request made offline.
+	"""
+	# recorded by a version of the app that moved the stock at once
 	if done := _existing("Stock Entry", client_id):
 		return {"stock_entry": done, "duplicate": True}
+	if done := _existing("Material Request", client_id):
+		return {"request": done, "state": _issue_states([done])[done], "duplicate": True}
+	if not _in_store(medicine):
+		frappe.throw(_("Product not found"))
 	qty = flt(qty)
-	if qty <= 0:
-		frappe.throw(_("Quantity must be more than 0"))
-	if reason not in REASONS:
+	_check_issue(medicine, qty, reason)
+	day = min(getdate(date or nowdate()), getdate())
+	mr = frappe.get_doc(
+		{
+			"doctype": "Material Request",
+			"material_request_type": ISSUE,
+			"company": _company(),
+			"transaction_date": day,
+			"schedule_date": day,
+			"custom_reason": reason,
+			"custom_recipient": recipient or "",
+			"custom_client_id": client_id,
+			"items": [{"item_code": medicine, "qty": qty, "schedule_date": day, "warehouse": _warehouse()}],
+		}
+	)
+	mr.flags.ignore_permissions = True
+	mr.insert()
+	return {"request": mr.name, "state": "pending"}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("issue.request", "issue.approve")
+@_one_at_a_time()
+def change_issue(name: str, qty: int | float | str, reason: str | None = None, recipient: str | None = None):
+	"""Change an issue request that still waits.
+
+	The person who asked may change everything but the medicine. A clinic administrator may only lower the
+	quantity: raising it and then approving would be giving out stock that nobody else asked for.
+	"""
+	mr = _locked_request(name, ISSUE)
+	_check_can_edit(mr)
+	if len(mr.items) != 1:
+		frappe.throw(_("This request was made in ERPNext with several products. Change it there."))
+	row, qty = mr.items[0], flt(qty)
+	if mr.owner == _owner():
+		mr.custom_reason = reason or mr.custom_reason
+		if recipient is not None:
+			mr.custom_recipient = recipient
+	elif (
+		qty > flt(row.qty)
+		or (reason or mr.custom_reason) != mr.custom_reason
+		or (recipient is not None and recipient != (mr.custom_recipient or ""))
+	):
+		frappe.throw(
+			_("Only the person who made this request can do that. You can lower the quantity."),
+			frappe.PermissionError,
+		)
+	_check_issue(row.item_code, qty, mr.custom_reason, without=mr.name)
+	row.qty = qty
+	mr.flags.ignore_permissions = True
+	mr.save()
+	return {"request": mr.name, "state": "pending"}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("issue.request", "issue.approve")
+@_one_at_a_time()
+def withdraw_issue(name: str):
+	"""Take back an issue request that still waits. It stays in the list as cancelled."""
+	mr = _locked_request(name, ISSUE)
+	_check_can_edit(mr)
+	mr.flags.ignore_permissions = True
+	mr.discard()
+	mr.db_set("status", "Cancelled")
+	return {"request": mr.name, "state": "cancelled"}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("issue.approve")
+@_one_at_a_time()
+def decide_issue(name: str, action: str, note: str | None = None, seen: str | None = None):
+	"""Approve an issue request, which moves the stock, or reject it. Never one's own request.
+
+	The batches are picked now, because days may have passed since the request. `seen` is the `modified` time
+	of the request as it was shown to the administrator: a request changed since then is not decided.
+	"""
+	mr = _locked_request(name, ISSUE)
+	_check_pending(mr)
+	if mr.owner == _owner():
+		frappe.throw(_("You cannot decide your own request."), frappe.PermissionError)
+	if seen and get_datetime(seen) != get_datetime(mr.modified):
+		frappe.throw(_("This request was changed since you opened it. Look at it again before deciding."))
+	mr.flags.ignore_permissions = True
+	if action == "reject":
+		mr.db_set({"custom_rejected": 1, "custom_decision_note": note or ""})
+		return {"request": mr.name, "state": "rejected"}
+	if action != "approve":
+		frappe.throw(_("Unknown action"))
+	if mr.custom_reason not in REASONS:  # made in ERPNext, where the reason is free text
 		frappe.throw(_("Please choose a reason"))
-	wh = _warehouse()
-	plan = _allocate(medicine, qty, expired=(reason == "Expired stock"))
+	_lock_stock({row.item_code for row in mr.items})
+	warehouse = _warehouse()
+	lines = [
+		{
+			"item_code": row.item_code,
+			"qty": qty,
+			"s_warehouse": warehouse,
+			"use_serial_batch_fields": 1,
+			"batch_no": batch,
+			"material_request": mr.name,
+			"material_request_item": row.name,
+		}
+		for row in mr.items
+		for batch, qty in _allocate(
+			row.item_code, flt(row.stock_qty), expired=mr.custom_reason == EXPIRED_REASON
+		)
+	]
+	mr.custom_decision_note = note or ""
+	mr.submit()
 	se = _submit(
 		frappe.get_doc(
 			{
 				"doctype": "Stock Entry",
-				"stock_entry_type": "Material Issue",
-				"company": _company(),
-				"set_posting_time": 1,
-				"posting_date": getdate(date or nowdate()),
-				"from_warehouse": wh,
-				"custom_reason": reason,
-				"custom_recipient": recipient or "",
-				"custom_client_id": client_id,
-				"items": [
-					{
-						"item_code": medicine,
-						"qty": q,
-						"s_warehouse": wh,
-						"use_serial_batch_fields": 1,
-						"batch_no": b,
-					}
-					for b, q in plan
-				],
+				"stock_entry_type": ISSUE,
+				"company": mr.company,
+				"from_warehouse": warehouse,
+				"custom_reason": mr.custom_reason,
+				"custom_recipient": mr.custom_recipient,
+				"items": lines,
 			}
 		)
 	)
-	return {"stock_entry": se.name, "batches": [b for b, _q in plan]}
+	return {
+		"request": mr.name,
+		"state": "approved",
+		"stock_entry": se.name,
+		"batches": list(dict.fromkeys(line["batch_no"] for line in lines)),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("issue.approve")
+@_one_at_a_time()
+def cancel_issue(name: str, reason: str):
+	"""Cancel an approved issue: the stock goes back into the same batches. The history keeps both."""
+	mr = _locked_request(name, ISSUE)
+	reason = (reason or "").strip()
+	if not reason:
+		frappe.throw(_("Please give the reason for cancelling this stock out"))
+	if _issue_states([mr.name])[mr.name] != "approved":
+		frappe.throw(_("Only an approved stock out can be cancelled."))
+	for entry in _issue_entries([mr.name]).get(mr.name, []):
+		if entry.docstatus == 1:
+			se = frappe.get_doc("Stock Entry", entry.name)
+			se.flags.ignore_permissions = True
+			se.cancel()
+	mr.reload()  # cancelling the entry changed it
+	mr.flags.ignore_permissions = True
+	mr.cancel()
+	note = _("Cancelled: {0}").format(reason)
+	mr.db_set(
+		"custom_decision_note", f"{mr.custom_decision_note}\n{note}" if mr.custom_decision_note else note
+	)
+	return {"request": mr.name, "state": "cancelled"}
+
+
+def _lock_stock(codes):
+	"""Hold the stock of these products until commit, so two approvals never count on the same units.
+
+	The batches are then read from the snapshot of this transaction, which an older MariaDB does not refresh:
+	if the stock moved since the snapshot, the figures to allocate from are out of date.
+	"""
+	for code in sorted(codes):  # always in the same order, so two approvals cannot block each other
+		where = {"item_code": code, "warehouse": _warehouse()}
+		seen = flt(frappe.db.get_value("Bin", where, "actual_qty"))
+		if flt(frappe.db.get_value("Bin", where, "actual_qty", for_update=True)) != seen:
+			_changed_meanwhile()
+
+
+def _issue_entries(names):
+	"""{request: [stock entry]}, oldest first. More than one only when someone used the Desk."""
+	out = {}
+	for row in frappe.db.sql(
+		"""
+		select distinct sed.material_request as request, se.name, se.docstatus, se.owner, se.posting_date, se.creation
+		from `tabStock Entry Detail` sed join `tabStock Entry` se on se.name = sed.parent
+		where sed.material_request in %(names)s and se.docstatus > 0
+		order by se.creation
+		""",
+		{"names": names or [""]},
+		as_dict=True,
+	):
+		out.setdefault(row.request, []).append(row)
+	return out
+
+
+def _issue_state(r, entries):
+	if r.docstatus == 2:
+		return "cancelled"
+	if r.docstatus == 0:
+		return "rejected" if r.custom_rejected else "pending"
+	# a stock entry cancelled in the Desk leaves its request submitted, but the stock is back
+	if entries and all(e.docstatus == 2 for e in entries):
+		return "cancelled"
+	return "approved"
+
+
+def _issue_states(names):
+	entries = _issue_entries(names)
+	rows = frappe.get_all(
+		"Material Request", filters={"name": ["in", names]}, fields=["name", "docstatus", "custom_rejected"]
+	)
+	return {r.name: _issue_state(r, entries.get(r.name)) for r in rows}
+
+
+@frappe.whitelist()
+@_reads("issue.request", "issue.approve")
+def issues(status: str | None = None, limit: int | str = 100):
+	"""The center's issue requests: those waiting first, then the newest."""
+	rows = frappe.db.sql(
+		"""
+		select mr.name, mr.custom_request_number as number, mr.transaction_date as date, mr.docstatus, mr.modified,
+			mr.custom_reason as reason, mr.custom_recipient as recipient, mr.custom_rejected,
+			mr.custom_decision_note as note, mr.owner, mr.modified_by
+		from `tabMaterial Request` mr
+		where mr.material_request_type = %(issue)s and mr.custom_health_center = %(center)s
+		order by (mr.docstatus = 0 and mr.custom_rejected = 0) desc, mr.creation desc limit %(limit)s
+		""",
+		{"issue": ISSUE, "limit": _limit(limit), "center": centers.name()},
+		as_dict=True,
+	)
+	found = [r.name for r in rows]
+	lines, entries = _request_items(found), _issue_entries(found)
+	rows = [r for r in rows if lines.get(r.name)]
+	names = _user_names(
+		[u for r in rows for u in (r.owner, r.modified_by)] + [e.owner for es in entries.values() for e in es]
+	)
+	for r in rows:
+		r["items"] = lines[r.name]
+		r.update(lines[r.name][0])
+		entry = entries[r.name][-1] if r.name in entries else None
+		r.state = _issue_state(r, entries.get(r.name))
+		last = names.get(r.modified_by, r.modified_by)
+		r.requested_by = names.get(r.owner, r.owner)
+		r.stock_entry = entry and entry.name
+		r.issued_on = entry and entry.posting_date
+		r.decided_by = (
+			names.get(entry.owner, entry.owner) if entry else last if r.state == "rejected" else None
+		)
+		r.cancelled_by = last if r.state == "cancelled" else None
+		mine = r.owner == _owner()
+		r.can_edit = r.state == "pending" and _can_edit_request(r.owner)
+		r.can_decide = r.state == "pending" and not mine and rbac.can("issue.approve")
+		r.can_cancel = r.state == "approved" and rbac.can("issue.approve")
+	if status and status != "all":
+		rows = [r for r in rows if r.state == status]
+	return rows
 
 
 # ------------------------------------------------------------------ requests
@@ -871,6 +1176,7 @@ def give_out(
 
 @frappe.whitelist(methods=["POST"])
 @_writes("purchase.request")
+@_one_at_a_time()
 def request_stock(
 	medicine: str | None = None,
 	qty: int | float | str | None = None,
@@ -924,41 +1230,47 @@ def request_stock(
 
 
 REQUEST_SERIES = "SKY-MR-{year}-"
+ISSUE_SERIES = "SKY-MI-{year}-"
+NUMBERED = ("Purchase", ISSUE)
 
 
 def number_request(doc, method=None):
-	"""Material Request before_insert: give a purchase request its number, "2026-001", counted per year.
+	"""Material Request before_insert: give a request its number, counted per year.
 
+	A purchase request gets "2026-001" and an issue request "SKY-MI-2026-001", so the two are never confused.
 	Covers requests made in the app, in the desk, and by ERPNext when stock is low.
 	"""
-	if doc.material_request_type != "Purchase" or doc.get("custom_request_number"):
+	if doc.material_request_type not in NUMBERED or doc.get("custom_request_number"):
 		return
-	doc.custom_request_number = _next_request_number(doc.transaction_date)
+	doc.custom_request_number = _next_request_number(doc.transaction_date, doc.material_request_type)
 
 
-def _next_request_number(day):
+def _next_request_number(day, kind="Purchase"):
 	from frappe.model.naming import getseries
 
 	year = getdate(day or nowdate()).year
 	# the Series table row is locked until commit, so two requests never get the same number
+	if kind == ISSUE:
+		series = ISSUE_SERIES.format(year=year)
+		return f"{series}{getseries(series, 3)}"
 	return f"{year}-{getseries(REQUEST_SERIES.format(year=year), 3)}"
 
 
 def number_existing_requests():
-	"""Number the purchase requests that have no number yet, oldest first. Safe to run again."""
+	"""Number the purchase and issue requests that have no number yet, oldest first. Safe to run again."""
 	if not frappe.db.has_column("Material Request", "custom_request_number"):
 		return
 	for r in frappe.get_all(
 		"Material Request",
-		filters={"material_request_type": "Purchase", "custom_request_number": ["is", "not set"]},
-		fields=["name", "transaction_date"],
+		filters={"material_request_type": ["in", NUMBERED], "custom_request_number": ["is", "not set"]},
+		fields=["name", "transaction_date", "material_request_type"],
 		order_by="creation asc",
 	):
 		frappe.db.set_value(
 			"Material Request",
 			r.name,
 			"custom_request_number",
-			_next_request_number(r.transaction_date),
+			_next_request_number(r.transaction_date, r.material_request_type),
 			update_modified=False,
 		)
 
@@ -1004,16 +1316,37 @@ def _can_decide_request(owner, automatic=False):
 	return rbac.can("purchase.decide")
 
 
-def _update_request(name, lines, urgency, reason, needed_by=None):
+def _locked_request(name, kind):
+	"""A request of this center, held until commit, so two people never change or decide it at once.
+
+	The row itself is read under the lock. Reading it again afterwards could return it as it was before the
+	other person's change, because a transaction keeps the snapshot of its first read.
+	"""
 	centers.check("Material Request", name, "Request")
-	mr = frappe.get_doc("Material Request", name)
+	mr = frappe.get_doc("Material Request", name, for_update=True)
+	# the two kinds have their own rules: neither is handled through the functions of the other
+	if mr.material_request_type != kind:
+		frappe.throw(_("{0} not found").format(_("Request")), centers.NOT_FOUND)
+	return mr
+
+
+def _check_pending(mr):
+	if mr.docstatus != 0 or mr.custom_rejected:
+		frappe.throw(_("This request has already been handled."))
+
+
+def _check_can_edit(mr):
 	if not _can_edit_request(mr.owner):
 		frappe.throw(
 			_("Only the person who created this request or an administrator can change it."),
 			frappe.PermissionError,
 		)
-	if _request_status(mr) != "pending":
-		frappe.throw(_("This request has already been handled."))
+	_check_pending(mr)
+
+
+def _update_request(name, lines, urgency, reason, needed_by=None):
+	mr = _locked_request(name, "Purchase")
+	_check_can_edit(mr)
 	if needed_by:
 		mr.schedule_date = needed_by
 	elif urgency != mr.custom_urgency:
@@ -1103,14 +1436,11 @@ def requests(status: str | None = None, limit: int | str = 100):
 
 @frappe.whitelist(methods=["POST"])
 @_writes("purchase.decide", "purchase.decide_admin_request")
+@_one_at_a_time()
 def decide_request(name: str, action: str, note: str | None = None):
 	"""Approve or reject a pending request. See `_can_decide_request` for who may."""
-	centers.check("Material Request", name, "Request")
-	# held until commit, so two people deciding at once cannot both pass the checks below
-	frappe.db.get_value("Material Request", name, "name", for_update=True)
-	mr = frappe.get_doc("Material Request", name)
-	if mr.docstatus != 0 or mr.custom_rejected:
-		frappe.throw(_("This request has already been handled."))
+	mr = _locked_request(name, "Purchase")
+	_check_pending(mr)
 	if mr.owner == _owner():
 		frappe.throw(_("You cannot decide your own request."), frappe.PermissionError)
 	if not _can_decide_request(mr.owner, mr.auto_created_via_reorder):
