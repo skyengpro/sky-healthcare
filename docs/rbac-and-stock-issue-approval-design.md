@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Design, before implementation. Nothing here is built yet |
+| Status | Phases 1 to 4 are built. Phase 5 is partly built (edit, assign and approve buttons). Phases 6 and 7 are not started. Phase 8 has the server tests of the built phases |
 | Date | 2026-12-18 |
 | Branch | `docs/rbac-stock-approval-design`, from `upstream/develop` (`c098f39`) |
 | Builds on | `feat/multi-center` (health centers, network admin space, staff transfers), which must be merged first |
@@ -233,11 +233,11 @@ Goal: a person without `patient.read` never sees a patient's name or details, in
 
 | Place | What leaks | Change |
 |---|---|---|
-| `api._movements` (movements report, medicine history, dashboard "recent") | `custom_recipient` = patient name for treatments | Emptied when the caller lacks `patient.read`. The reason "Used in a procedure" already says what the stock was for |
+| `api._movements` (movements report, medicine history, dashboard "recent") | `custom_recipient` = patient name for treatments | Emptied when the caller lacks `patient.read`, also on old rows with the reason "Dispensed to a patient". The reason "Used in a procedure" already says what the stock was for |
 | `api.dashboard` | Recent consultations and treatments | Only with `patient.read`. Others get counts if they hold `care.counts` |
 | `health.care_summary` and notifications | Names in titles | Filter by capability when listing, the same way |
 | Excel export and print of reports | Same rows as the report | Built from the same filtered rows, so nothing to add if the report is filtered |
-| Healthcare Practitioner for every user | A practitioner profile for stock-only staff | `sync_practitioner` creates or keeps one only for Doctor or Nurse. Others are set to `Disabled`, not deleted, because past records link to them |
+| Healthcare Practitioner for every user | A practitioner profile for stock-only staff | `sync_practitioner` creates or keeps one only for Doctor or Nurse. Others are set to `Disabled`, not deleted, because past records link to them. A practitioner whose user never worked in a center (Desk only) is left alone |
 
 Masking is done in `_movements` when rows are built, the one place stock rows carry a patient. Frappe's own field masking does not help here, as section 2 explains.
 
@@ -262,7 +262,7 @@ Changes:
 - `ASSIGNABLE_ROLES = (Clinic Doctor, Clinic Nurse, Clinic Stock Manager, Clinic Admin)`. `admin.js` gets a label and a one-line explanation for each, in English and French.
 - At least one role is required (already enforced by `_role_list`). `Health Network Admin` still cannot be combined with a center role (already enforced).
 - A user who has roles outside the app can only be changed by a System Manager (already enforced).
-- Trace: `User` has `track_changes = 1`, so every role change is kept in `Version`, with the network admin as the real author through `record_real_user`. The staff history screen (`staff_history`) adds these changes next to the center moves. No new DocType is needed.
+- Trace: `User` has `track_changes = 1`, so every role change is kept in `Version`, with the network admin as the real author through `record_real_user`. The staff history screen (`staff_history`) adds these changes next to the center moves. `save_staff` writes only the roles that change, so the trace shows those alone. No new DocType is needed.
 
 ### Transfers (D8)
 
@@ -274,7 +274,7 @@ Roles are global, so they follow a person to another center (gap 5). Options:
 | B. Clear all roles on transfer, admin ticks again | Nothing carries over by accident | Extra work for every move, and a person can be left without roles |
 | C. Transfer and roles in one form (already the case in `save_staff`). The form shows the current roles ticked, and moving a `Clinic Admin` requires confirming that role again | A deliberate choice for the one role that grants authority. Clinical roles, which follow the person's profession, carry over | A small change in the form and in `save_staff` |
 
-Chosen: C. `Health Center Assignment` also stores the roles held when the person arrived (one Small Text field), so the history shows "Nurse, Stock manager at Center B from 3 March".
+Chosen: C. `save_staff` refuses the move of a `Clinic Admin` who keeps that role unless `confirm_admin` is sent. `Health Center Assignment` also stores the roles held when the person arrived (one Small Text field), so the history shows "Nurse, Stock manager at Center B from 3 March".
 
 Done when the network admin can tick each role, a transfer of a Clinic Admin without confirming the role is refused, and the history lists role changes and moves.
 
