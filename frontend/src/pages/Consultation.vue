@@ -12,7 +12,8 @@
         </template>
         <template v-if="!isNew" #actions>
           <Btn v-if="readonly && !editing" icon="lucide-pencil" :label="t('Edit')" @click="editing = true" />
-          <Btn v-if="readonly && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')" @click="admitting = true" />
+          <Btn v-if="readonly && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')"
+            :to="{ name: 'patient', params: { name: d.patient }, query: { tab: 'hospital', admit: d.name } }" />
           <Btn icon="lucide-user-round" :label="t('Patient file')" :to="{ name: 'patient', params: { name: d.patient } }" />
         </template>
       </PageHeader>
@@ -53,7 +54,7 @@
           </Panel>
         </div>
         <aside class="space-y-4">
-          <RouterLink v-if="d.stay" :to="{ name: 'patient', params: { name: d.patient } }" class="surface block p-5 transition hover:shadow-lift">
+          <RouterLink v-if="d.stay" :to="{ name: 'patient', params: { name: d.patient }, query: { tab: 'hospital' } }" class="surface block p-5 transition hover:shadow-lift">
             <p class="eyebrow flex items-center gap-1.5"><span class="lucide-bed-single size-3.5" />{{ d.stay.in_hospital ? t('In hospital') : t('Was kept in hospital') }}</p>
             <p class="mt-2 text-[14px] font-semibold text-ink">{{ [d.stay.ward, d.stay.bed].filter(Boolean).join(' · ') }}</p>
             <p class="mt-0.5 text-[13px] text-ink-mute">
@@ -157,7 +158,6 @@
           </div>
         </div>
       </form>
-      <AdmitDialog v-if="d" v-model:open="admitting" :consultation="d.name" :patient-name="d.patient_name" />
     </template>
   </div>
 </template>
@@ -176,7 +176,6 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import TagInput from '@/components/TagInput.vue'
 import PatientPicker from '@/components/PatientPicker.vue'
 import MedicinePicker from '@/components/MedicinePicker.vue'
-import AdmitDialog from '@/components/AdmitDialog.vue'
 import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
@@ -213,7 +212,6 @@ const blankVitals = () => Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, '']
 const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], treatments: [] })
 
 const editing = ref(false)
-const admitting = ref(false)
 const readonly = computed(() => !isNew.value && d.value?.state === 'done')
 const lockedPatient = computed(() => !!(form.patient && (!isNew.value || route.query.patient)))
 const backTo = computed(() => { const p = form.patient || route.query.patient; return p ? { name: 'patient', params: { name: p } } : '/patients' })

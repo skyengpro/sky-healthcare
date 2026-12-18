@@ -4,6 +4,7 @@
       <span class="lucide-wifi-off size-4 shrink-0" />{{ t('An admission needs the internet. Connect, then try again.') }}
     </p>
     <form v-else class="space-y-5" @submit.prevent="save">
+      <FormControl v-model="form.consultation" type="select" :label="t('After the consultation of')" size="lg" variant="outline" :options="options" />
       <div>
         <div class="mb-2 text-[13px] font-semibold text-ink">{{ t('Free bed') }}</div>
         <div v-if="!wards" class="h-20 animate-pulse rounded-[12px] bg-paper" />
@@ -34,31 +35,35 @@
     </form>
     <template #actions>
       <Btn variant="ghost" :label="t('Cancel')" @click="emit('update:open', false)" />
-      <Btn variant="primary" icon="lucide-bed-single" :label="t('Admit')" :loading="saving" :disabled="!net.online || !form.bed" @click="save" />
+      <Btn variant="primary" icon="lucide-bed-single" :label="t('Admit')" :loading="saving" :disabled="!net.online || !form.bed || !form.consultation" @click="save" />
     </template>
   </Sheet>
 </template>
 
 <script setup>
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { FormControl, toast } from 'frappe-ui'
 import Sheet from './Sheet.vue'
 import Btn from './Btn.vue'
 import { get, net, post } from '@/api'
 import { t } from '@/i18n'
 import { changed, I } from '@/ui'
-import { nowLocal } from '@/format'
+import { date, nowLocal } from '@/format'
 
-const props = defineProps({ open: Boolean, consultation: String, patientName: String })
+const props = defineProps({ open: Boolean, consultations: { type: Array, default: () => [] }, selected: String, patientName: String })
 const emit = defineEmits(['update:open'])
 const form = reactive({})
+const options = computed(() => props.consultations.map((c) => ({
+  value: c.name, label: [date(c.encounter_date), c.time, c.diagnoses[0] || c.symptoms[0], c.practitioner_name].filter(Boolean).join(' · '),
+})))
 const wards = ref(null)
 const saving = ref(false)
 const error = ref('')
 
 watch(() => props.open, async (open) => {
   if (!open) return
-  Object.assign(form, { bed: null, admitted_at: nowLocal(), expected_days: '', note: '' })
+  const choice = props.consultations.find((c) => c.name === props.selected) || props.consultations[0]
+  Object.assign(form, { consultation: choice?.name, bed: null, admitted_at: nowLocal(), expected_days: '', note: '' })
   error.value = ''
   wards.value = null
   if (!net.online) return
@@ -76,7 +81,7 @@ async function save() {
   saving.value = true
   try {
     await post(I('admit'), {
-      consultation: props.consultation, bed: form.bed, admitted_at: form.admitted_at ? form.admitted_at.replace('T', ' ') : undefined,
+      consultation: form.consultation, bed: form.bed, admitted_at: form.admitted_at ? form.admitted_at.replace('T', ' ') : undefined,
       expected_days: form.expected_days || undefined, note: form.note || undefined,
     })
     toast.success(t('{0} is admitted', props.patientName))

@@ -1,7 +1,7 @@
-"""Network administration: health centers and the people who work in them.
+"""Network administration: health centers, the people who work in them, and the list of their patients.
 
-Only `Health Network Admin` (or System Manager) may call these. They manage centers and accounts,
-and never read a center's patients, stock or requests.
+Only `Health Network Admin` (or System Manager) may call these. They manage centers and accounts.
+They see who is registered in each center (`patients`), never a patient's file, the stock or the requests.
 """
 
 import json
@@ -15,6 +15,7 @@ from sky_healthcare.api import APP_ROLES, _owner, _require_network_admin, _roles
 
 # Roles the network admin may give to center staff. New staff roles (doctor, nurse, stock) go here.
 ASSIGNABLE_ROLES = APP_ROLES
+MAX_PAGE = 100
 
 # ------------------------------------------------------------------ centers
 
@@ -27,11 +28,23 @@ def companies():
 
 @frappe.whitelist()
 def health_centers():
-	"""Every center with its number of active staff."""
+	"""Every center with its number of active staff, and of beds in all and taken (never by whom)."""
 	_require_network_admin()
 	rows = frappe.get_all(
 		"Health Center",
-		fields=["name", "center_name", "enabled", "company", "warehouse", "phone", "address", "creation"],
+		fields=[
+			"name",
+			"center_name",
+			"enabled",
+			"company",
+			"warehouse",
+			"region",
+			"town",
+			"responsible",
+			"phone",
+			"address",
+			"creation",
+		],
 		order_by="center_name asc",
 	)
 	counts = dict(
@@ -42,15 +55,17 @@ def health_centers():
 			{"roles": APP_ROLES},
 		)
 	)
-	beds = dict(
-		frappe.db.sql(
-			f"""select {centers.FIELD}, count(*) from `tabHealthcare Service Unit`
+	beds = {
+		center: (total, cint(taken))
+		for center, total, taken in frappe.db.sql(
+			f"""select {centers.FIELD}, count(*), sum(occupancy_status = 'Occupied')
+			from `tabHealthcare Service Unit`
 			where is_group = 0 and inpatient_occupancy = 1 group by {centers.FIELD}"""
 		)
-	)
+	}
 	for r in rows:
 		r.staff = counts.get(r.name, 0)
-		r.beds = beds.get(r.name, 0)
+		r.beds, r.beds_taken = beds.get(r.name, (0, 0))
 	return rows
 
 
@@ -63,14 +78,22 @@ def save_health_center(
 	address: str | None = None,
 	enabled: int | bool | str = 1,
 	name: str | None = None,
+	region: str | None = None,
+	town: str | None = None,
+	responsible: str | None = None,
 ):
-	"""Create a center (with its own medical store) or edit one. A center is closed, never deleted."""
+	"""Create a center (with its own medical store) or edit one. A center is closed, never deleted.
+
+	A new center needs its region, town and responsible (checked by the DocType). Left out of an edit, they are kept.
+	"""
 	center_name = " ".join((center_name or "").split())
 	if not center_name:
 		frappe.throw(_("Please enter the name of the center"))
 	if len(center_name) > 100:
 		frappe.throw(_("The center name is too long"))
 	fields = {"phone": (phone or "").strip(), "address": (address or "").strip(), "enabled": cint(enabled)}
+	details = {"region": region, "town": town, "responsible": responsible}
+	fields.update({k: v for k, v in details.items() if v is not None})
 	if name:
 		doc = frappe.get_doc("Health Center", name)
 		if doc.center_name != center_name:
@@ -132,6 +155,46 @@ def remove_unit(name: str):
 	"""Remove an empty ward, or a bed no patient has used."""
 	wards.remove(name)
 	return {"name": name}
+
+
+# ------------------------------------------------------------------ patients
+
+
+@frappe.whitelist()
+def patients(
+	center: str | None = None, search: str | None = None, start: int | str = 0, limit: int | str = 20
+):
+	"""One page of the active patients of every center, sorted by center then by name.
+
+	Only who they are and how to reach them. Nothing medical (blood group, allergies, hospital stay,
+	treatments) is returned: a patient's file stays with the staff of their center.
+	"""
+	_require_network_admin()
+	health._require_health()
+	search = (search or "").strip()
+	values = {
+		"center": center or None,
+		"name": f"%{search}%" if search else None,
+		"phone": f"%{''.join(search.split())}%",
+		"start": max(cint(start), 0),
+		"limit": min(max(cint(limit), 1), MAX_PAGE),
+	}
+	# FIELD is a constant; everything the caller sends is passed as a parameter
+	source = f"""from `tabPatient` p left join `tabHealth Center` hc on hc.name = p.{centers.FIELD}
+		where p.status = 'Active' and (%(center)s is null or p.{centers.FIELD} = %(center)s)
+			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)"""
+	rows = frappe.db.sql(
+		f"""select p.name, p.patient_name, p.sex, p.dob, p.mobile, p.creation,
+			p.{centers.FIELD} as center, hc.center_name
+		{source}
+		order by hc.center_name is null, hc.center_name, p.patient_name, p.name
+		limit %(limit)s offset %(start)s""",
+		values,
+		as_dict=True,
+	)
+	for r in rows:
+		r.age = health._age(r.pop("dob"))
+	return {"rows": rows, "total": frappe.db.sql(f"select count(*) {source}", values)[0][0]}
 
 
 # ------------------------------------------------------------------ staff

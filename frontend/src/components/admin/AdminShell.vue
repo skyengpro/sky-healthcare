@@ -59,7 +59,7 @@
     </div>
 
     <nav class="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[360px] md:hidden">
-      <div class="grid grid-cols-2 rounded-[24px] border border-line bg-card/95 px-1 py-1 shadow-lift backdrop-blur">
+      <div class="grid grid-cols-3 rounded-[24px] border border-line bg-card/95 px-1 py-1 shadow-lift backdrop-blur">
         <RouterLink v-for="item in items" :key="item.to" :to="item.to" custom v-slot="{ navigate, isActive, isExactActive }">
           <a :href="'/sky-healthcare' + item.to" class="relative flex flex-col items-center gap-0.5 py-1.5"
             :class="active(item, isActive, isExactActive) ? 'text-ink' : 'text-ink-mute'" @click="navigate">
@@ -86,6 +86,7 @@ const route = useRoute()
 const items = [
   { to: '/admin', label: 'Health centers', icon: 'lucide-hospital', exact: true },
   { to: '/admin/staff', label: 'Staff', icon: 'lucide-id-card' },
+  { to: '/admin/patients', label: 'Patients', icon: 'lucide-users-round' },
 ]
 // a center's own page belongs to "Health centers"
 const active = (item, isActive, isExactActive) => (item.exact ? isExactActive || route.name === 'admin-center' : isActive)

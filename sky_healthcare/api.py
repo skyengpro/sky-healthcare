@@ -41,7 +41,7 @@ def _roles():
 
 
 def _require_staff():
-	"""An app user working in a center. Network administrators manage centers but never see their data."""
+	"""An app user working in a center. Network administrators use `network.py` instead."""
 	if frappe.session.user == "Guest" or not (_roles() & set(STAFF_ROLES)):
 		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
 	centers.current()
@@ -203,7 +203,7 @@ def boot():
 		},
 		"csrf_token": frappe.sessions.get_csrf_token(),
 	}
-	# a network administrator gets the admin space only, never a center's data
+	# a network administrator gets the admin space only, never a center's pages
 	if not (roles & set(APP_ROLES)) and roles & set(NETWORK_ROLES):
 		from sky_healthcare.network import ASSIGNABLE_ROLES
 

@@ -31,6 +31,49 @@
 
       <!-- care: only with Frappe Health -->
       <template v-if="data.care">
+        <template v-if="h">
+          <p class="eyebrow mb-3 mt-8">{{ t('Hospital stays') }}</p>
+          <div class="grid gap-4 lg:grid-cols-2">
+            <Panel :title="t('In hospital')" :count="h.count">
+              <template #actions>
+                <span class="text-[12.5px] text-ink-mute tabular">{{ h.beds ? t('{0} free of {1}', h.free_beds, h.beds) : t('No bed yet') }}</span>
+              </template>
+              <EmptyState v-if="!h.now.length" icon="lucide-bed-single" :title="t('Nobody is in hospital')"
+                :text="h.beds ? t('To admit a patient, open their file, then the Hospital tab.') : t('No free bed in this center. The network administrator adds wards and beds.')" />
+              <ul v-else class="px-2 pb-2">
+                <li v-for="s in h.now" :key="s.name">
+                  <RouterLink :to="{ name: 'patient', params: { name: s.patient }, query: { tab: 'hospital' } }" class="flex items-center gap-3 rounded-[12px] px-3 py-2.5 transition hover:bg-paper">
+                    <Initials :name="s.patient_name" size="sm" />
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[14px] font-semibold text-ink">{{ s.patient_name }}</div>
+                      <div class="truncate text-[12.5px] text-ink-mute">{{ t('Since {0}', shortDate(s.admitted_datetime)) }} · {{ t('{0} day(s)', s.days) }}</div>
+                    </div>
+                    <span class="inline-flex max-w-[50%] items-center gap-1 rounded-full bg-info-soft px-2.5 py-1 text-[12px] font-semibold text-info">
+                      <span class="lucide-bed-single size-3.5 shrink-0" /><span class="truncate">{{ place(s) }}</span>
+                    </span>
+                  </RouterLink>
+                </li>
+              </ul>
+              <RouterLink v-if="h.count > h.now.length" to="/patients?stay=in" class="block px-5 pb-4 text-[13px] font-medium text-ink-soft hover:text-ink">{{ t('See all {0}', h.count) }} →</RouterLink>
+            </Panel>
+            <Panel :title="t('Left hospital')">
+              <EmptyState v-if="!h.left.length" icon="lucide-door-open" :title="t('Nobody has left yet')" />
+              <ul v-else class="px-2 pb-2">
+                <li v-for="s in h.left" :key="s.name">
+                  <RouterLink :to="{ name: 'patient', params: { name: s.patient }, query: { tab: 'hospital' } }" class="flex items-center gap-3 rounded-[12px] px-3 py-2.5 transition hover:bg-paper">
+                    <Initials :name="s.patient_name" size="sm" />
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-[14px] font-semibold text-ink">{{ s.patient_name }}</div>
+                      <div class="truncate text-[12.5px] text-ink-mute">{{ [place(s), t('{0} day(s)', s.days)].filter(Boolean).join(' · ') }}</div>
+                    </div>
+                    <span class="shrink-0 text-[12.5px] text-ink-soft">{{ t('Left on {0}', shortDate(s.discharge_datetime)) }}</span>
+                  </RouterLink>
+                </li>
+              </ul>
+            </Panel>
+          </div>
+        </template>
+
         <p class="eyebrow mb-3 mt-8">{{ t('Care') }}</p>
         <div>
           <Panel :title="t('Recent consultations')">
@@ -98,6 +141,8 @@ import { ui, openAddStock, openProcedure, openRequest } from '@/ui'
 
 const data = ref(null)
 const c = computed(() => data.value?.counts || {})
+const h = computed(() => data.value?.care?.hospital)
+const place = (s) => [s.ward, s.bed].filter(Boolean).join(' · ')
 const firstName = computed(() => (session.user.full_name || '').split(' ')[0])
 const greeting = computed(() => {
   const h = new Date().getHours()

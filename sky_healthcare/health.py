@@ -1071,6 +1071,11 @@ def _edit_vitals(doc, vitals):
 	vs.save()
 
 
+def _hhmm(value):
+	"""A Time field is read as a timedelta, whose text has no leading zero ("9:05:00")."""
+	return str(value).zfill(8)[:5] if value is not None else ""
+
+
 def nowtime_str():
 	return frappe.utils.nowtime().split(".")[0]
 
@@ -1142,7 +1147,7 @@ def consultations(patient: str | None = None, limit: int | str = 100):
 		limit=cint(limit),
 	)
 	for r in rows:
-		r.time = str(r.encounter_time)[:5] if r.encounter_time else ""
+		r.time = _hhmm(r.encounter_time)
 		_consultation_row(r)
 	return rows
 
@@ -1200,7 +1205,7 @@ def consultation(name: str):
 		],
 		as_dict=True,
 	)
-	r.time = str(r.encounter_time)[:5] if r.encounter_time else ""
+	r.time = _hhmm(r.encounter_time)
 	_consultation_row(r)
 	r.prescriptions = frappe.get_all(
 		"Drug Prescription",
@@ -1325,7 +1330,9 @@ def treatments_requested(patient: str | None = None):
 
 
 def care_summary():
-	"""Numbers and latest procedures of this center for the dashboard."""
+	"""Numbers, hospital stays and latest procedures of this center for the dashboard."""
+	from sky_healthcare import inpatient
+
 	center = centers.name()
 	month = nowdate()[:8] + "01"
 	week = frappe.utils.add_days(nowdate(), -6)
@@ -1355,6 +1362,7 @@ def care_summary():
 		],
 		"recent": _procedure_rows({"docstatus": 1, **mine}, limit=5),
 		"consultations": consultations(limit=5),
+		"hospital": inpatient.summary(),
 		"requested": len(treatments_requested()),
 		"top_templates": frappe.db.sql(
 			"""select procedure_template as name, count(*) as n from `tabClinical Procedure`

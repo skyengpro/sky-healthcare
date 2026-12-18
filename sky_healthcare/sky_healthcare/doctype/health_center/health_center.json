@@ -11,6 +11,11 @@
   "company",
   "warehouse",
   "service_unit",
+  "location_section",
+  "region",
+  "town",
+  "column_break_location",
+  "responsible",
   "contact_section",
   "phone",
   "address"
@@ -62,6 +67,36 @@
    "read_only": 1
   },
   {
+   "fieldname": "location_section",
+   "fieldtype": "Section Break",
+   "label": "Location and Responsible"
+  },
+  {
+   "fieldname": "region",
+   "fieldtype": "Data",
+   "in_standard_filter": 1,
+   "label": "Region",
+   "mandatory_depends_on": "eval:doc.__islocal"
+  },
+  {
+   "fieldname": "town",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Town",
+   "mandatory_depends_on": "eval:doc.__islocal"
+  },
+  {
+   "fieldname": "column_break_location",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Full name of the person in charge of the center.",
+   "fieldname": "responsible",
+   "fieldtype": "Data",
+   "label": "Responsible",
+   "mandatory_depends_on": "eval:doc.__islocal"
+  },
+  {
    "fieldname": "contact_section",
    "fieldtype": "Section Break",
    "label": "Contact"
@@ -80,7 +115,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-18 10:00:00.000000",
+ "modified": "2026-12-18 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Sky Healthcare",
  "name": "Health Center",

@@ -5,7 +5,7 @@
       <FormControl v-model="form.full_name" :label="t('Full name')" required size="lg" variant="outline" />
       <FormControl v-model="form.email" type="email" :label="t('Email (used to log in)')" required size="lg" variant="outline" :disabled="!!person" />
       <div>
-        <FormControl v-model="form.center" type="select" :label="t('Health center')" size="lg" variant="outline"
+        <FormControl v-model="form.center" type="select" :label="t('Health center')" required size="lg" variant="outline"
           :options="[{ label: t('Choose a center'), value: '' }, ...openCenters.map((c) => ({ label: c.center_name, value: c.name }))]" />
         <p v-if="moving" class="mt-1.5 flex gap-1.5 text-[12.5px] text-warn">
           <span class="lucide-arrow-right-left mt-0.5 size-3.5 shrink-0" />

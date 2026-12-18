@@ -179,19 +179,28 @@ def _first_center():
 	return frappe.db.get_value("Health Center", {}, "name", order_by="creation asc")
 
 
-def _centers(names, report):
-	"""Extra centers, each with its own medical store. The first center comes from the install."""
+def _centers(rows, report):
+	"""Extra centers, each with its own medical store. The first center comes from the install.
+
+	A row is {name, region, town, responsible}, or only a name: the details are then filled in later in the app.
+	"""
 	added = []
-	for n in names:
-		if not frappe.db.exists("Health Center", n):
-			frappe.get_doc(
-				{"doctype": "Health Center", "center_name": n, "company": install.default_company()}
-			).insert(ignore_permissions=True)
-			added.append(n)
-	if names:
-		report["steps"].append(
-			f"health centers ({len(added)} added, {len(names) - len(added)} already there)"
-		)
+	for row in rows:
+		row = {"name": row} if isinstance(row, str) else row
+		if not frappe.db.exists("Health Center", row["name"]):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Health Center",
+					"center_name": row["name"],
+					"company": install.default_company(),
+					**{k: row.get(k) for k in ("region", "town", "responsible", "phone", "address")},
+				}
+			)
+			doc.flags.details_later = True
+			doc.insert(ignore_permissions=True)
+			added.append(row["name"])
+	if rows:
+		report["steps"].append(f"health centers ({len(added)} added, {len(rows) - len(added)} already there)")
 
 
 def _user(u):

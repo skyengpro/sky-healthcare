@@ -10,18 +10,18 @@ center sees only its own stock, patients and requests. English and French, works
 
 | | |
 |---|---|
-| **Dashboard** | stock figures, 14-day activity, low stock, expiring batches, recent consultations and treatments |
+| **Dashboard** | stock figures, 14-day activity, low stock, expiring batches, patients in hospital with their bed, last discharges, recent consultations and treatments |
 | **Medicines** | list with search and filters; add a medicine with its first stock; **+ Stock** on every row |
 | **Medicine page** | stock, minimum, nearest expiry, batches (oldest first), full history |
 | **Give out stock** | for damaged or expired stock and authorized adjustments; always takes the earliest valid batch |
 | **Medical requests** | staff ask for several medicines in one request and can change it until an administrator approves or rejects it; low stock creates requests automatically |
-| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions, vital signs and hospital stays |
+| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions and vital signs, with a Hospital tab for the stays |
 | **Consultations** | started from a patient file: symptoms, vital signs, observations, diagnosis, prescription, treatments to do |
 | **Treatments** | recorded from a patient file; the medicines the treatment uses leave the stock; can be cancelled with a reason, the stock goes back |
 | **Treatment types** | the cares you give and the medicines each one uses |
 | **Reports** | movements, expiry, stock levels; download for Excel, print |
-| **Hospital stays** | from a finished consultation a doctor keeps the patient in a free bed; discharge frees the bed; each stay shows its dates and number of days |
-| **Admin space** (network administrator) | health centers (each with its own store), their wards and beds, and the staff: roles, passwords, transfers between centers with their history |
+| **Hospital stays** | the **Hospital** tab of the patient file: admit to a free bed after a finished consultation, discharge (the bed becomes free), and for each stay its dates, ward and bed, and day by day the consultations, treatments, prescriptions and vital signs |
+| **Admin space** (network administrator) | health centers (each with its own store), their wards and beds, the staff (roles, passwords, transfers between centers with their history), and the list of all patients by center |
 
 ## How it fits together
 
@@ -31,7 +31,8 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
 ```
 
 - **Roles:** `Clinic Staff` and `Clinic Admin` work in one health center; `Health Network Admin` uses the admin
-  space only and never sees a center's data. None needs the ERPNext desk. The API checks the role, then does the
+  space only: it sees the list of every center's patients (name, sex, age, phone), never their files, the stock
+  or the requests. None needs the ERPNext desk. The API checks the role, then does the
   work on the user's behalf, and every record keeps the real user.
 - **Centers:** a `Health Center` has its own warehouse, beds and staff. Every record is stamped with the center
   it was made in, and every call reads and writes the user's own center only. The medicine catalogue and the
@@ -54,7 +55,7 @@ sky_healthcare/                  the Frappe app (Python package)
   health.py                      patients, treatments, consultations (Frappe Health)
   inpatient.py                   hospital stays: admit to a free bed, discharge
   centers.py                     the user's health center, stamping and checking records by center
-  network.py                     admin space API: centers, staff, wards and beds
+  network.py                     admin space API: centers, staff, patient list, wards and beds
   wards.py                       wards and beds of a center (Healthcare Service Units)
   notify.py                      alerts to the staff of one center (new requests, expiring batches)
   sky_healthcare/doctype/        Health Center, Health Center Assignment
@@ -120,7 +121,7 @@ What the install configures, and what each migration overwrites, is listed in
 
 The first migration creates one health center named after the company and puts the existing app users in it.
 Create a network administrator from the desk (**User**, role `Health Network Admin`, no other role). They
-sign in at `/sky-healthcare`, add the other centers and their wards and beds, and create the staff of each center.
+sign in at `/sky-healthcare`, add the other centers (region, town and responsible are required) and their wards and beds, and create the staff of each center.
 
 On Frappe Cloud / Press: add this repository under the bench's **Apps** next to ERPNext and Healthcare,
 deploy, then install the app on the site.
@@ -137,6 +138,7 @@ types.
    optionally more health centers, the medicines and the treatment types. A user's `role` is `staff`,
    `admin` (center manager) or `network` (network administrator); `center` names the center of a staff
    user (the first center when left out). Medicines and their stock go to the first center.
+   A center is `{name, region, town, responsible}`; given only as a name, its details are filled in later.
 2. Run it (the path may be relative to the bench folder):
 
    ```bash

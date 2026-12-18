@@ -300,6 +300,10 @@ if (N_USER) {
   await waitText(network, 'Grace Mbarga')
   await shot(network, '09-network-staff')
   await check('the network admin sees the staff of the centers', true)
+  await network.goto(`${SITE}/sky-healthcare/admin/patients`, { waitUntil: 'networkidle0' })
+  await waitText(network, 'Registered')
+  await shot(network, '09-network-patients')
+  await check('the network admin sees the patients by center', true)
 } else console.log('SKIP network admin (pass <network-email> <network-pw> after the screenshot dir)')
 
 // ---- mobile + French --------------------------------------------------------------------

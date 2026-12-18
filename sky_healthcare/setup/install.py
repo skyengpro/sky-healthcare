@@ -616,7 +616,9 @@ def ensure_default_center():
 	)
 	center = frappe.get_doc(
 		{"doctype": "Health Center", "center_name": company, "company": company, "warehouse": warehouse}
-	).insert(ignore_permissions=True)
+	)
+	center.flags.details_later = True  # the network administrator fills in region, town and responsible
+	center.insert(ignore_permissions=True)
 	for user in set(
 		frappe.get_all(
 			"Has Role",

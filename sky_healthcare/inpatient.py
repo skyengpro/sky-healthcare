@@ -66,11 +66,12 @@ def _row(r):
 	occupancy = frappe.get_all(
 		"Inpatient Occupancy",
 		filters={"parent": r.name, "parenttype": "Inpatient Record"},
-		fields=["service_unit", "check_in", "check_out", "left"],
-		order_by="idx desc",
-		limit=1,
+		fields=["service_unit", "check_in"],
+		order_by="idx asc",
 	)
-	r.update(_bed(occupancy[0].service_unit) if occupancy else {"bed": None, "ward": None})
+	# every bed of the stay, in order: a patient can be moved in the Desk. The last one is the bed now.
+	r.beds = [{**_bed(o.service_unit), "check_in": o.check_in} for o in occupancy]
+	r.bed, r.ward = (r.beds[-1]["bed"], r.beds[-1]["ward"]) if r.beds else (None, None)
 	r.in_hospital = r.status in IN_HOSPITAL
 	r.days = stay_days(r.admitted_datetime, r.discharge_datetime)
 	r.consultation = r.admission_encounter
@@ -79,13 +80,15 @@ def _row(r):
 	return r
 
 
-def stays(patient=None, in_hospital=False):
-	"""Hospital stays of this center, newest first."""
+def stays(patient=None, in_hospital=False, discharged=False, limit=200):
+	"""Hospital stays of this center, newest first (the last to leave first with `discharged`)."""
 	filters = {centers.FIELD: centers.name(), "status": ["!=", "Cancelled"]}
 	if patient:
 		filters["patient"] = patient
 	if in_hospital:
 		filters["status"] = ["in", IN_HOSPITAL]
+	if discharged:
+		filters["status"] = "Discharged"
 	rows = frappe.get_all(
 		"Inpatient Record",
 		filters=filters,
@@ -102,8 +105,8 @@ def stays(patient=None, in_hospital=False):
 			"discharge_note",
 			"admission_practitioner",
 		],
-		order_by="admitted_datetime desc, creation desc",
-		limit=200,
+		order_by=f"{'discharge_datetime' if discharged else 'admitted_datetime'} desc, creation desc",
+		limit=limit,
 	)
 	names = {r.admission_practitioner for r in rows if r.admission_practitioner}
 	doctors = dict(
@@ -117,6 +120,20 @@ def stays(patient=None, in_hospital=False):
 	for r in rows:
 		r.practitioner_name = doctors.get(r.admission_practitioner)
 	return [_row(r) for r in rows]
+
+
+def summary():
+	"""The dashboard of this center: who is in hospital and in which bed, who left last, and the beds."""
+	beds = [b for ward in wards.tree(centers.name()) for b in ward["beds"]]
+	return {
+		"count": frappe.db.count(
+			"Inpatient Record", {centers.FIELD: centers.name(), "status": ["in", IN_HOSPITAL]}
+		),
+		"now": stays(in_hospital=True, limit=8),
+		"left": stays(discharged=True, limit=5),
+		"beds": len(beds),
+		"free_beds": len([b for b in beds if not b["occupied"]]),
+	}
 
 
 @frappe.whitelist()

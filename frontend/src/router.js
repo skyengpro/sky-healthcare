@@ -17,6 +17,7 @@ const routes = [
   { path: '/admin', name: 'admin', component: () => import('./pages/admin/Centers.vue'), meta: { network: true } },
   { path: '/admin/centers/:name', name: 'admin-center', component: () => import('./pages/admin/Center.vue'), props: true, meta: { network: true } },
   { path: '/admin/staff', name: 'admin-staff', component: () => import('./pages/admin/Staff.vue'), meta: { network: true } },
+  { path: '/admin/patients', name: 'admin-patients', component: () => import('./pages/admin/Patients.vue'), meta: { network: true } },
   { path: '/account', name: 'account', component: () => import('./pages/Account.vue') },
   { path: '/notifications', name: 'notifications', component: () => import('./pages/Notifications.vue') },
   { path: '/:pathMatch(.*)*', redirect: () => (session.space === 'network' ? '/admin' : '/') },
