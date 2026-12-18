@@ -7,9 +7,8 @@
       <div class="min-w-0">
         <div class="font-display text-[26px] leading-tight text-ink">{{ session.user.full_name }}</div>
         <div class="mt-0.5 truncate text-[13.5px] text-ink-mute">{{ session.user.email }}</div>
-        <span class="mt-3 inline-block rounded-full px-2.5 py-1 text-[11.5px] font-semibold" :class="session.isAdmin ? 'bg-ink text-on-ink' : 'bg-apo-soft text-apo-deep'">
-          {{ session.isAdmin ? t('Clinic Administrator') : t('Clinic Staff') }}</span>
-        <span v-if="session.center" class="ml-2 mt-3 inline-flex items-center gap-1 rounded-full bg-paper-deep px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft">
+        <span v-for="r in session.myRoles" :key="r" class="mr-2 mt-3 inline-block rounded-full bg-apo-soft px-2.5 py-1 text-[11.5px] font-semibold text-apo-deep">{{ t(roleLabel(r)) }}</span>
+        <span v-if="session.center" class="mt-3 inline-flex items-center gap-1 rounded-full bg-paper-deep px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft">
           <span class="lucide-hospital size-3" />{{ session.center.label }}</span>
       </div>
     </section>
@@ -93,6 +92,7 @@ import { session, confirmLogout } from '@/session'
 import { setTheme, themeMode } from '@/theme'
 import { ui } from '@/ui'
 import { morePages } from '@/nav'
+import { roleLabel } from '@/admin'
 import { install, startInstall } from '@/install'
 
 // the pages the phone tab bar has no room for (the same list as the account menu)

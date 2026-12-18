@@ -12,9 +12,9 @@
         </template>
         <template #actions>
           <Btn v-if="patientEditable(p, can('patient.edit'))" icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
-          <Btn icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
+          <Btn v-if="can('treatment.record')" icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
           <Btn v-if="can('vitals.write')" icon="lucide-activity" :label="t('Record vital signs')" @click="recordingVitals = true" />
-          <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
+          <Btn v-if="can('consultation.write')" variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
         </template>
       </PageHeader>
 
@@ -48,7 +48,7 @@
           <!-- timeline: everything, newest first -->
           <div v-if="tab === 'timeline'" class="surface overflow-hidden">
             <EmptyState v-if="!timeline.length" icon="lucide-history" :title="t('Nothing yet')" :text="t('Consultations, treatments and prescriptions appear here.')">
-              <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
+              <Btn v-if="can('consultation.write')" variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
             </EmptyState>
             <ol v-else>
               <li v-for="e in timeline" :key="e.key" class="border-b border-line/70 last:border-0">

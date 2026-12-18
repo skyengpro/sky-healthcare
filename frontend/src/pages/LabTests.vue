@@ -2,7 +2,7 @@
   <div>
     <PageHeader :eyebrow="t('Care')" :title="t('Laboratory tests')" :subtitle="t('The tests a doctor can ask for in a consultation. The list is the same for every center.')">
       <template #actions>
-        <Btn variant="primary" icon="lucide-plus" :label="t('New laboratory test')" @click="openForm" />
+        <Btn v-if="can('treatment_type.edit')" variant="primary" icon="lucide-plus" :label="t('New laboratory test')" @click="openForm" />
       </template>
     </PageHeader>
 
@@ -24,7 +24,7 @@
           <span class="lucide-flask-conical size-4 shrink-0 text-info" />
           <span class="min-w-0 flex-1 break-words text-[14.5px] font-semibold text-ink">{{ t(x.name) }} <PendingTag :show="x.pending" /></span>
           <span class="shrink-0 text-[12.5px] text-ink-mute tabular">{{ t('Asked {0} time(s)', x.used) }}</span>
-          <button v-if="session.isAdmin" type="button" class="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-mute transition hover:bg-alert-soft hover:text-alert"
+          <button v-if="can('catalogue.delete')" type="button" class="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-mute transition hover:bg-alert-soft hover:text-alert"
             :aria-label="t('Delete') + ' ' + t(x.name)" @click="remove(x)"><span class="lucide-trash-2 size-4" /></button>
         </li>
       </ul>
@@ -54,7 +54,7 @@ import Sheet from '@/components/Sheet.vue'
 import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
-import { session } from '@/session'
+import { can } from '@/session'
 import { ui, changed, L } from '@/ui'
 
 const tests = ref(null)

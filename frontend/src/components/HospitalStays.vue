@@ -8,9 +8,9 @@
         <template v-if="now"> · {{ placeOf(now) }}</template>
         <template v-else-if="!choices.length"> · {{ t('An admission starts from a finished consultation.') }}</template>
       </p>
-      <Btn v-if="now" size="sm" variant="primary" icon="lucide-door-open" :label="t('Discharge')" @click="discharging = true" />
-      <Btn v-else-if="choices.length" size="sm" variant="primary" icon="lucide-bed-single" :label="t('Admit to hospital')" @click="admitting = true" />
-      <Btn v-else size="sm" icon="lucide-notebook-pen" :label="t('New consultation')" :to="newConsultation" />
+      <Btn v-if="now && can('stay.manage')" size="sm" variant="primary" icon="lucide-door-open" :label="t('Discharge')" @click="discharging = true" />
+      <Btn v-else-if="!now && choices.length && can('stay.manage')" size="sm" variant="primary" icon="lucide-bed-single" :label="t('Admit to hospital')" @click="admitting = true" />
+      <Btn v-else-if="!now && can('consultation.write')" size="sm" icon="lucide-notebook-pen" :label="t('New consultation')" :to="newConsultation" />
     </div>
 
     <p v-if="!stays.length" class="px-4 py-6 text-center text-[13px] text-ink-mute">{{ t('No hospital stay yet') }}</p>
@@ -32,7 +32,7 @@
             </div>
           </dl>
           <div v-if="s.in_hospital" class="mt-2.5 flex flex-wrap gap-1.5">
-            <Btn size="sm" icon="lucide-notebook-pen" :label="t('New consultation')" :to="newConsultation" />
+            <Btn v-if="can('consultation.write')" size="sm" icon="lucide-notebook-pen" :label="t('New consultation')" :to="newConsultation" />
             <Btn size="sm" icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
           </div>
           <section v-for="g in days(s)" :key="g.date" class="mt-3">
@@ -70,6 +70,7 @@ import DischargeDialog from './DischargeDialog.vue'
 import { careEvents, placeOf, sorted, stayEvents } from '@/events'
 import { date, dateTime } from '@/format'
 import { t } from '@/i18n'
+import { can } from '@/session'
 import { admissible, stayCare, stayDay } from '@/stay'
 import { openProcedure } from '@/ui'
 

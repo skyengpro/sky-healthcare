@@ -21,28 +21,33 @@ async function pool(items, size, fn) {
   )
 }
 
-async function run(session) {
-  const first = [
+/** What to read for this person: nothing about patients without the right to read their files. */
+function firstReads(session) {
+  const patients = session.health && session.capabilities.includes('patient.read')
+  return [
     () => get('dashboard'),
     () => get('notifications'),
     () => get('medicines'),
     () => get('requests'),
     () => get('movements', { kind: 'out', limit: 12 }),
     () => get('expiring', { days: 90 }),
-    session.health && (() => get(H('patients'))),
-    session.health && (() => get(H('practitioners'))),
+    patients && (() => get(H('patients'))),
+    patients && (() => get(H('practitioners'))),
     session.health && (() => get(H('procedure_templates'))),
     session.health && (() => get(H('procedure_templates'), { include_disabled: 1 })),
     session.health && (() => get('sky_healthcare.lab.lab_tests')),
-    session.health && (() => get(H('suggestions'), { kind: 'symptoms' })),
-    session.health && (() => get(H('suggestions'), { kind: 'diagnoses' })),
+    patients && (() => get(H('suggestions'), { kind: 'symptoms' })),
+    patients && (() => get(H('suggestions'), { kind: 'diagnoses' })),
   ].filter(Boolean)
-  await pool(first, 3, (f) => f())
+}
+
+async function run(session) {
+  await pool(firstReads(session), 3, (f) => f())
 
   const medicines = (await get('medicines').catch(() => [])) || []
   await pool(medicines.slice(0, 80), 3, (m) => get('medicine', { code: m.code }))
 
-  if (session.health) {
+  if (session.health && session.capabilities.includes('patient.read')) {
     const patients = ((await get(H('patients')).catch(() => [])) || []).filter((p) => !p.pending).slice(0, 40)
     await pool(patients, 3, async (p) => {
       const file = await get(H('patient'), { name: p.name })

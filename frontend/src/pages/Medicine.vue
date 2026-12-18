@@ -16,11 +16,11 @@
           </div>
         </template>
         <template #actions>
-          <Btn variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code, kindOf(m))" />
-          <Btn variant="ghost" icon="lucide-trash-2" :label="t('Delete')" @click="confirmDelete" />
-          <Btn icon="lucide-clipboard-list" :label="t('Request')" @click="openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1))" />
-          <Btn icon="lucide-hand-heart" :label="t('Give out')" :to="{ path: '/give-out', query: { medicine: m.code } }" />
-          <Btn variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code, kindOf(m))" />
+          <Btn v-if="can('catalogue.edit')" variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code, kindOf(m))" />
+          <Btn v-if="can('catalogue.delete')" variant="ghost" icon="lucide-trash-2" :label="t('Delete')" @click="confirmDelete" />
+          <Btn v-if="can('purchase.request')" icon="lucide-clipboard-list" :label="t('Request')" @click="openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1))" />
+          <Btn v-if="canOpen('give-out')" icon="lucide-hand-heart" :label="t('Give out')" :to="{ path: '/give-out', query: { medicine: m.code } }" />
+          <Btn v-if="can('stock.receive')" variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code, kindOf(m))" />
         </template>
       </PageHeader>
 
@@ -60,7 +60,7 @@
           <div class="font-semibold">{{ t('{0} {1} have expired', num(m.expired_qty), t(m.unit)) }}</div>
           <div class="text-alert/80">{{ t('Expired stock cannot be given to patients. Remove it from the shelf and record it as expired.') }}</div>
         </div>
-        <Btn variant="danger" size="sm" :label="t('Record as expired')" :to="{ path: '/give-out', query: { medicine: m.code, reason: 'Expired stock' } }" />
+        <Btn v-if="canOpen('give-out')" variant="danger" size="sm" :label="t('Record as expired')" :to="{ path: '/give-out', query: { medicine: m.code, reason: 'Expired stock' } }" />
       </div>
 
       <div class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
@@ -129,6 +129,7 @@ import { get, post } from '@/api'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
 import { kindOf } from '@/kinds'
+import { can, canOpen } from '@/session'
 import { ui, changed, openAddStock, openMedicine, openRequest } from '@/ui'
 
 const props = defineProps({ code: String })

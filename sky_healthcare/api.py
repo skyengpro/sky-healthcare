@@ -11,6 +11,7 @@ queued offline actions safely.
 
 from contextlib import contextmanager
 from functools import wraps
+from urllib.parse import unquote
 
 import frappe
 from frappe import _
@@ -45,11 +46,15 @@ def _roles():
 	return set(frappe.get_roles())
 
 
+def _network_only(caps):
+	return all(cap.startswith("network.") for cap in caps)
+
+
 def _require(*caps):
 	"""Refuse a caller who holds none of `caps`. A center capability also needs the caller's center."""
 	if frappe.session.user == "Guest" or not any(rbac.can(cap) for cap in caps):
 		frappe.throw(_("You do not have permission to do this."), frappe.PermissionError)
-	if not all(cap.startswith("network.") for cap in caps):
+	if not _network_only(caps):
 		centers.current()
 
 
@@ -172,6 +177,28 @@ def _check_expected_user():
 		frappe.throw(_("Your session ended. Please sign in again."), SessionChanged)
 
 
+class CenterChanged(frappe.PermissionError):
+	"""The change was made while the person worked in another health center."""
+
+
+def _check_expected_center():
+	"""Refuse a change made in one center and sent after the person moved to another.
+
+	A change can wait on a device for days, and a tab can stay open over a transfer. Without this, stock or
+	care of the old center would be recorded in the new one. Older versions of the app send no center.
+	"""
+	expected = frappe.get_request_header("X-Sky-Healthcare-Center") if frappe.request else None
+	# encoded by the app, because a header cannot carry every letter of a center's name
+	if expected and unquote(expected) != centers.name():
+		frappe.throw(
+			_(
+				"This change was made in the health center where you worked before, so it cannot be recorded "
+				"in the one where you work now. If this page still shows your old center, reload it."
+			),
+			CenterChanged,
+		)
+
+
 def _writes(*caps):
 	"""Check `caps`, then run the write with full rights (see `_as_system`)."""
 
@@ -182,6 +209,8 @@ def _writes(*caps):
 			if frappe.flags.sky_healthcare_elevated:
 				return fn(*args, **kwargs)
 			_check_expected_user()
+			if not _network_only(caps):
+				_check_expected_center()
 			roles = set(frappe.get_roles())
 			with _as_system() as user:
 				frappe.flags.update(

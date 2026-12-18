@@ -1,7 +1,7 @@
 <template>
   <div>
     <PageHeader :eyebrow="t('Ordering')" :title="t('Medical requests')"
-      :subtitle="session.isAdmin ? t('Approve or reject what your team asks for.') : t('Ask for medicines you need before ordering.')">
+      :subtitle="can('purchase.decide') ? t('Approve or reject what your team asks for.') : t('Ask for medicines you need before ordering.')">
       <template #actions>
         <Btn variant="primary" icon="lucide-plus" :label="t('New request')" @click="openRequest()" />
       </template>
@@ -79,7 +79,7 @@ import { usePaged } from '@/paging'
 import { get, post } from '@/api'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
-import { session } from '@/session'
+import { can } from '@/session'
 import { decidable } from '@/permissions'
 import { ui, changed, openRequest, viewRequest } from '@/ui'
 

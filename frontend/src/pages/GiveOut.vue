@@ -4,7 +4,7 @@
       <template v-if="session.health" #meta>
         <p class="mt-2 flex items-center gap-1.5 text-[13px] text-ink-mute">
           <span class="lucide-info size-3.5 shrink-0" /> {{ t('Medicine given to a patient is recorded as a treatment.') }}
-          <RouterLink to="/procedures" class="font-medium text-apo hover:underline">{{ t('Open treatments') }}</RouterLink>
+          <RouterLink v-if="canOpen('procedures')" to="/procedures" class="font-medium text-apo hover:underline">{{ t('Open treatments') }}</RouterLink>
         </p>
       </template>
     </PageHeader>
@@ -98,7 +98,7 @@ import { get, write } from '@/api'
 import { t } from '@/i18n'
 import { saved } from '@/offline/notify'
 import { date, num, shortDate } from '@/format'
-import { session } from '@/session'
+import { canOpen, session } from '@/session'
 import { ui, changed } from '@/ui'
 
 const route = useRoute()

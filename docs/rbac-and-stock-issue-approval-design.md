@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1 to 4 are built. Phase 5 is partly built (edit, assign and approve buttons). Phases 6 and 7 are not started. Phase 8 has the server tests of the built phases |
+| Status | Phases 1 to 5 are built. Phases 6 and 7 are not started. Phase 8 has the server tests of the built phases |
 | Date | 2026-12-18 |
 | Branch | `docs/rbac-stock-approval-design`, from `upstream/develop` (`c098f39`) |
 | Builds on | `feat/multi-center` (health centers, network admin space, staff transfers), which must be merged first |
@@ -286,8 +286,8 @@ Goal: each person sees only the pages and buttons they can use, and the device k
 
 `boot()` returns `capabilities: [...]` for the caller. The front end uses it in three places:
 
-- `router.js`: a route declares `meta.cap`. Without it the router sends the person home. Patient routes need `patient.read`.
-- `nav.js` and `AppShell.vue`: menu items and the phone tab bar follow the same list. A Stock Manager sees Medicines, Give out, Requests and Reports.
+- `permissions.js` holds one table, `PAGES`: the capabilities that open each page. `router.js` sends the person home from a page they cannot open. Patient pages need `patient.read`.
+- `nav.js` builds the sidebar, the phone tab bar and the account menu from the same table. A Stock Manager sees Medicines, Give out, Requests and Reports.
 - Buttons: "Edit patient" only with `patient.edit`, "Approve" only with `issue.approve` and not on one's own request.
 
 The server stays the authority. Hiding a button only spares the person a 403.
@@ -297,7 +297,7 @@ The server stays the authority. Hiding a button only spares the person a 403.
 | Situation | Today | Change |
 |---|---|---|
 | Prefetch after sign-in | Patient list and 40 patient files for everyone | Only with `patient.read` |
-| Roles removed since the last visit | The copy stays on the device | At each `boot`, the app compares the capabilities with the stored ones. A lost capability deletes the matching stores in IndexedDB |
+| Roles removed since the last visit | The copy stays on the device | At each `boot`, the app compares the person, the center and the capabilities with the stored ones (`offline/scope.js`). Any difference deletes the whole copy, because a patient's name can be in any answer (dashboard, movements). The answer of `boot` itself stays, so the app still opens offline |
 | Transfer (gap 6) | The copy of center A stays; queued changes go to center B | `boot` returns the center. A different center clears the data copy. Each queued change carries the center it was made in (header `X-Sky-Healthcare-Center`), and the server refuses it with a clear message when it differs from the person's current center, in the same way as `_check_expected_user` |
 | Queued change the person may no longer make | Sent, refused with 403 | Unchanged. It appears in the failed list with the reason |
 

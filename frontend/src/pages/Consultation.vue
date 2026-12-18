@@ -11,14 +11,14 @@
           </div>
         </template>
         <template v-if="!isNew" #actions>
-          <Btn v-if="readonly && !editing" icon="lucide-pencil" :label="t('Edit')" @click="editing = true" />
-          <Btn v-if="readonly && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')"
+          <Btn v-if="finished && can('consultation.write') && !editing" icon="lucide-pencil" :label="t('Edit')" @click="editing = true" />
+          <Btn v-if="finished && can('stay.manage') && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')"
             :to="{ name: 'patient', params: { name: d.patient }, query: { tab: 'hospital', admit: d.name } }" />
           <Btn icon="lucide-user-round" :label="t('Patient file')" :to="{ name: 'patient', params: { name: d.patient } }" />
         </template>
       </PageHeader>
 
-      <!-- finished: read only -->
+      <!-- finished, or opened by someone who does not write consultations: read only -->
       <div v-if="readonly && !editing" class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div class="space-y-4">
           <Panel :title="t('What the doctor found')" padded>
@@ -60,7 +60,7 @@
                 <span class="flex size-9 shrink-0 items-center justify-center rounded-full" :class="x.done ? 'bg-apo-soft text-apo' : 'bg-info-soft text-info'"><span class="lucide-stethoscope size-4" /></span>
                 <div class="min-w-0 flex-1 text-[14.5px] font-semibold text-ink">{{ x.template }}</div>
                 <StatusBadge v-if="x.done" status="done" />
-                <Btn v-else size="sm" variant="brand" icon="lucide-plus" :label="t('Record it')" @click="openProcedure(d.patient, x.template, x.service_request)" />
+                <Btn v-else-if="finished && can('treatment.record')" size="sm" variant="brand" icon="lucide-plus" :label="t('Record it')" @click="openProcedure(d.patient, x.template, x.service_request)" />
               </li>
             </ul>
           </Panel>
@@ -200,7 +200,7 @@ import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
 import { dosageLabel, durationLabel } from '@/care'
-import { session } from '@/session'
+import { can, session } from '@/session'
 import { ui, H, openProcedure } from '@/ui'
 
 const props = defineProps({ name: String })
@@ -254,7 +254,8 @@ function refuse(message) {
 const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], lab_tests: [], treatments: [] })
 
 const editing = ref(false)
-const readonly = computed(() => !isNew.value && d.value?.state === 'done')
+const finished = computed(() => !isNew.value && d.value?.state === 'done')
+const readonly = computed(() => finished.value || (!isNew.value && !can('consultation.write')))
 // a consultation kept on the device by an older version of the app has none
 const labTests = computed(() => d.value.lab_tests || [])
 const lockedPatient = computed(() => !!(form.patient && (!isNew.value || route.query.patient)))

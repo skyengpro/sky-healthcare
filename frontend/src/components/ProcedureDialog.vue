@@ -6,8 +6,8 @@
       <p class="font-display text-[19px] text-ink">{{ hiddenCount ? t('No active treatment type') : t('No treatment types yet') }}</p>
       <p class="mx-auto mt-1 max-w-sm text-[13px] text-ink-mute">{{ hiddenCount ? t('All your treatment types are hidden. Create a new one, or show a hidden one again below.') : t('First create the cares you give, like a wound dressing, with the medicines they use.') }}</p>
       <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
-        <Btn variant="primary" icon="lucide-plus" :label="t('New treatment type')" @click="newTemplate" />
-        <Btn v-if="hiddenCount" icon="lucide-eye" :label="t('Show hidden types ({0})', hiddenCount)" @click="showHiddenTypes" />
+        <Btn v-if="can('treatment_type.edit')" variant="primary" icon="lucide-plus" :label="t('New treatment type')" @click="newTemplate" />
+        <Btn v-if="hiddenCount && can('treatment_type.edit')" icon="lucide-eye" :label="t('Show hidden types ({0})', hiddenCount)" @click="showHiddenTypes" />
       </div>
     </div>
     <form v-else class="space-y-4" @submit.prevent="save">
@@ -73,6 +73,7 @@ import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
 import { date, today } from '@/format'
+import { can } from '@/session'
 import { newRow } from '@/care'
 import { ui, changed, H, openPatient, openTemplate } from '@/ui'
 

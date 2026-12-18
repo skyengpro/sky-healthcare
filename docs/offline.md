@@ -24,7 +24,7 @@ Healthcare Management keeps working when the connection is lost and sends what w
 | Part | What it does | Where |
 |---|---|---|
 | Service worker | Serves the app, the logo and the fonts with no connection | `frontend/vite.config.js`, `sky_healthcare/service_worker.py` |
-| Data copy | Every read is kept in IndexedDB; the lists and the files of the latest 40 patients and 80 medicines are read in the background after sign-in | `frontend/src/offline/store.js`, `prefetch.js` |
+| Data copy | Every read is kept in IndexedDB; the lists, the files of the latest 80 medicines and, for doctors and nurses, of the latest 40 patients are read in the background after sign-in | `frontend/src/offline/store.js`, `prefetch.js` |
 | Outbox | Each change is its own record in IndexedDB (store `outbox`) with a unique `client_id`; sent oldest first. Nothing is kept in localStorage | `frontend/src/api.js` |
 | Overlay | Shows the waiting changes on top of the data copy, so screens look the same as online | `frontend/src/offline/pending.js` |
 | Duplicate protection | The server stores the `client_id` of what it records and ignores a repeat | `sky_healthcare/api.py`, `health.py` (`custom_client_id` fields) |
@@ -59,6 +59,10 @@ Rules worth knowing:
 - **Logging out.** It clears the copy and this person's waiting changes (after a warning, from the top menu and from the Account
   page). If the server cannot be reached, the log out is remembered and finished at the next visit with a connection, before
   any screen is shown; until then the app shows the login page.
+- **Rights and transfers.** The copy is only good for one person, in one center, with the same rights. At each start with a
+  connection the app compares them with the last start and deletes the copy when anything differs. Someone who may not read patient
+  files has none on their device. Every change says in which center it was made: after a transfer the server refuses the changes of
+  the old center, and they appear as *failed* with the reason.
 - **Storage.** If the device cannot keep a change (storage full or blocked), the person is told ("Not saved on this device") and the bar
   says to keep the page open until it is sent.
 
@@ -69,7 +73,7 @@ Rules worth knowing:
 
 ## Tests
 
-- `cd frontend && npm run test:offline`: unit tests of the overlay (no browser).
+- `cd frontend && npm run test:offline`: unit tests of the overlay, of the pages each role opens and of when the copy is deleted (no browser).
 - `node tests/offline_e2e.mjs <site> <staff-email> <staff-pw>`: browser test with the network cut (needs Chrome and `puppeteer-core`).
 - `node tests/offline_review_e2e.mjs <site> <staff-email> <staff-pw> [<other-staff-email> <other-staff-pw>]`: edge cases: two tabs, discard while sending, dependent changes, another person's changes, storage failure, 504 answers, slow start, finishing a treatment, someone else signing in from another tab (needs the second user), logging out offline.
 - `python3 tests/api_smoke.py` and `tests/health_smoke.py`: a change sent twice is recorded once.
@@ -84,4 +88,5 @@ Rules worth knowing:
   IndexedDB, and the app opens offline without a new sign-in. Logging out clears it. Whether this is acceptable (shared or lost
   devices, health-data rules) is a product and legal decision, not a code one; options are encrypting with a key from a PIN, or
   limiting what is kept.
+- The copy of someone who lost a right stays on their device until the app next starts with a connection.
 - A change made offline is dated the day it was made. A stock movement dated before the medicine was received is refused by the server.

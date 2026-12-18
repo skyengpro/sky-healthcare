@@ -7,10 +7,10 @@
         <p v-if="data" class="mt-2 text-[14px] text-ink-mute md:text-[15px]">{{ summary }}</p>
       </div>
       <div class="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-        <Btn icon="lucide-clipboard-list" :label="t('Medical request')" @click="openRequest()" />
-        <Btn class="hidden sm:inline-flex" icon="lucide-hand-heart" :label="t('Give out')" to="/give-out" />
-        <Btn v-if="session.health" class="hidden md:inline-flex" icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure()" />
-        <Btn variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock()" />
+        <Btn v-if="can('purchase.request')" icon="lucide-clipboard-list" :label="t('Medical request')" @click="openRequest()" />
+        <Btn v-if="canOpen('give-out')" class="hidden sm:inline-flex" icon="lucide-hand-heart" :label="t('Give out')" to="/give-out" />
+        <Btn v-if="session.health && can('treatment.record')" class="hidden md:inline-flex" icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure()" />
+        <Btn v-if="can('stock.receive')" variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock()" />
       </div>
     </div>
 
@@ -25,7 +25,7 @@
         <StatCard :label="t('Expiring soon')" :value="num(c.expiring + c.expired)" icon="lucide-calendar-clock" to="/medicines?status=expiring"
           :tone="c.expired ? 'red' : c.expiring ? 'amber' : 'green'" :hint-tone="c.expired ? 'red' : c.expiring ? 'amber' : null"
           :hint="c.expired ? t('{0} with expired stock', c.expired) : c.expiring ? t('within 90 days') : t('Nothing to throw away')" />
-        <StatCard v-if="data.care" :label="t('Patients')" :value="num(data.care.patients)" to="/patients" icon="lucide-users-round" tone="blue"
+        <StatCard v-if="data.care" :label="t('Patients')" :value="num(data.care.patients)" :to="canOpen('patients') ? '/patients' : undefined" icon="lucide-users-round" tone="blue"
           :hint="data.care.new_patients ? t('{0} new this month', data.care.new_patients) : t('None yet')" />
       </div>
 
@@ -39,7 +39,7 @@
                 <span class="text-[12.5px] text-ink-mute tabular">{{ h.beds ? t('{0} free of {1}', h.free_beds, h.beds) : t('No bed yet') }}</span>
               </template>
               <EmptyState v-if="!h.count" icon="lucide-bed-single" :title="t('Nobody is in hospital')"
-                :text="h.beds ? t('To admit a patient, open their file, then the Hospital tab.') : t('No free bed in this center. The network administrator adds wards and beds.')" />
+                :text="h.beds ? (can('stay.manage') ? t('To admit a patient, open their file, then the Hospital tab.') : '') : t('No free bed in this center. The network administrator adds wards and beds.')" />
               <ul v-else class="px-2 pb-2">
                 <li v-for="s in h.now" :key="s.name">
                   <RouterLink :to="{ name: 'patient', params: { name: s.patient }, query: { tab: 'hospital' } }" class="flex items-center gap-3 rounded-[12px] px-3 py-2.5 transition hover:bg-paper">
@@ -75,7 +75,10 @@
         </template>
 
         <p class="eyebrow mb-3 mt-8">{{ t('Care') }}</p>
-        <div>
+        <!-- without the right to read patient files: the numbers only -->
+        <StatCard v-if="!can('patient.read')" class="sm:max-w-xs" :label="t('Treatments this month')" :value="num(data.care.procedures_month)" icon="lucide-stethoscope" tone="blue"
+          :hint="t('{0} treatment(s) planned', data.care.planned)" />
+        <div v-else>
           <Panel :title="t('Recent consultations')">
                         <EmptyState v-if="!data.care.consultations.length" icon="lucide-notebook-pen" :title="t('No consultation yet')" :text="t('Open a patient and start a consultation.')">
               <Btn variant="primary" icon="lucide-users-round" :label="t('Patients')" to="/patients" />
@@ -97,9 +100,9 @@
         <div v-if="data.care.requested" class="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-warn/20 bg-warn-soft px-4 py-3 text-warn">
           <span class="lucide-stethoscope size-5 shrink-0" />
           <div class="min-w-0 flex-1 text-[13.5px]"><b>{{ t('{0} treatment(s) asked by a doctor, not recorded yet', data.care.requested) }}</b></div>
-          <Btn size="sm" variant="brand" :label="t('See them')" to="/patients" />
+          <Btn v-if="canOpen('patients')" size="sm" variant="brand" :label="t('See them')" to="/patients" />
         </div>
-        <div class="mt-4">
+        <div v-if="can('patient.read')" class="mt-4">
           <Panel :title="t('Recent treatments')">
             <EmptyState v-if="!data.care.recent.length" icon="lucide-stethoscope" :title="t('No treatment yet')" :text="t('Record the care you give, and the medicines used leave the stock.')">
               <Btn variant="primary" icon="lucide-plus" :label="t('Record a treatment')" @click="openProcedure()" />
@@ -136,7 +139,7 @@ import StatusBadge from '@/components/StatusBadge.vue'
 import { get } from '@/api'
 import { t } from '@/i18n'
 import { date, num, shortDate } from '@/format'
-import { can, session } from '@/session'
+import { can, canOpen, session } from '@/session'
 import { ui, openAddStock, openProcedure, openRequest } from '@/ui'
 
 const data = ref(null)
@@ -154,7 +157,7 @@ const summary = computed(() => {
   if (c.value.low) parts.push(t('{0} product(s) to restock', c.value.low))
   if (c.value.expired) parts.push(t('{0} with expired stock', c.value.expired))
   else if (c.value.expiring) parts.push(t('{0} expiring soon', c.value.expiring))
-  if (session.isAdmin && c.value.pending) parts.push(t('{0} request(s) to approve', c.value.pending))
+  if (can('purchase.decide') && c.value.pending) parts.push(t('{0} request(s) to approve', c.value.pending))
   if (data.value?.care?.planned) parts.push(t('{0} treatment(s) planned', data.value.care.planned))
   return parts.length ? parts.join(' · ') : t('Everything is in order today.')
 })

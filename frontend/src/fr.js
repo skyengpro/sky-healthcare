@@ -16,8 +16,6 @@ export default {
   'Log out?': 'Se déconnecter ?',
   Language: 'Langue',
   Alerts: 'Alertes',
-  'Clinic Administrator': 'Administrateur de la clinique',
-  'Clinic Staff': 'Personnel de la clinique',
   'No alerts. Everything looks good.': 'Aucune alerte. Tout va bien.',
   'You are offline. You see the last saved data, and new stock movements are kept and sent later.':
     'Vous êtes hors ligne. Vous voyez les dernières données enregistrées ; les nouveaux mouvements sont gardés et envoyés plus tard.',
@@ -685,6 +683,8 @@ export default {
   "Diagnosis": "Diagnostic",
   "Discard this draft?": "Supprimer ce brouillon ?",
   "Doctor": "Médecin",
+  "Doctors": "Médecins",
+  "This change was made in the health center where you worked before, so it cannot be recorded in the one where you work now. If this page still shows your old center, reload it.": "Cette modification a été faite dans le centre où vous travailliez avant. Elle ne peut pas être enregistrée dans votre centre actuel. Si cette page affiche encore votre ancien centre, rechargez-la.",
   "Draft": "Brouillon",
   "Draft discarded": "Brouillon supprimé",
   "Draft saved": "Brouillon enregistré",
