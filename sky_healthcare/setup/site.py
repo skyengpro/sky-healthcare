@@ -194,6 +194,24 @@ def _centers(names, report):
 		)
 
 
+# "staff" is the setup files' word from before the roles were split: it still means nurse and stock manager.
+ROLE_KEYS = {
+	"admin": ["Clinic Admin"],
+	"doctor": ["Clinic Doctor"],
+	"nurse": ["Clinic Nurse"],
+	"stock": ["Clinic Stock Manager"],
+	"staff": ["Clinic Nurse", "Clinic Stock Manager"],
+}
+
+
+def _center_roles(value):
+	"""One key or role name, or a list of them -> role names."""
+	out = []
+	for key in value if isinstance(value, list) else [value]:
+		out += ROLE_KEYS.get(key, [key])
+	return list(dict.fromkeys(out))
+
+
 def _user(u):
 	"""An app user (and their doctor profile), created like the admin space does."""
 	from sky_healthcare.network import save_staff
@@ -205,9 +223,10 @@ def _user(u):
 		role = centers.NETWORK_ADMIN
 		_network_admin(email, u["full_name"], password)
 	else:
-		role = {"admin": "Clinic Admin", "staff": "Clinic Staff"}.get(u.get("role", "staff"), u.get("role"))
+		roles = _center_roles(u.get("role", "staff"))
+		role = ", ".join(roles)
 		center = u.get("center") or _first_center()
-		save_staff(email=email, full_name=u["full_name"], roles=[role], center=center, password=password)
+		save_staff(email=email, full_name=u["full_name"], roles=roles, center=center, password=password)
 	if u.get("language"):
 		frappe.db.set_value("User", email, "language", u["language"])
 	return {"email": email, "role": role, "password": password if new else "(unchanged)", "new": new}

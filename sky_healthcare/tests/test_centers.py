@@ -113,7 +113,7 @@ class TestCenterIsolation(IntegrationTestCase):
 	def test_a_medicine_in_stock_elsewhere_cannot_be_deleted(self):
 		self.receive(self.north_staff, qty=1)
 		with self.assertRaisesRegex(frappe.ValidationError, "another health center"):
-			run_as(self.south_staff, api.delete_medicine, self.medicine)
+			run_as(self.south_admin, api.delete_medicine, self.medicine)
 		self.assertFalse(frappe.db.get_value("Item", self.medicine, "disabled"))
 
 	def test_patients_are_invisible_to_another_center(self):
@@ -331,14 +331,14 @@ class TestNetworkAdministration(IntegrationTestCase):
 			email=email,
 			full_name="Two Roles",
 			center=self.first,
-			roles=["Clinic Staff", "Clinic Admin"],
+			roles=["Clinic Admin", "Clinic Nurse"],
 		)
 		row = next(r for r in run_as(self.admin, network.staff, center=self.first) if r["name"] == email)
-		self.assertEqual(row["roles"], ["Clinic Staff", "Clinic Admin"])
+		self.assertEqual(row["roles"], ["Clinic Nurse", "Clinic Admin"])
 
 		# a transfer without roles keeps them
 		run_as(self.admin, network.save_staff, email=email, full_name="Two Roles", center=self.second)
-		self.assertEqual(set(frappe.get_roles(email)) & set(api.APP_ROLES), set(api.APP_ROLES))
+		self.assertEqual(set(frappe.get_roles(email)) & set(api.APP_ROLES), {"Clinic Nurse", "Clinic Admin"})
 
 		run_as(
 			self.admin,
@@ -346,10 +346,10 @@ class TestNetworkAdministration(IntegrationTestCase):
 			email=email,
 			full_name="Two Roles",
 			center=self.second,
-			roles='["Clinic Staff"]',
+			roles='["Clinic Nurse"]',
 		)
 		self.assertNotIn("Clinic Admin", frappe.get_roles(email))
-		for bad in ([], ["System Manager"], ["Clinic Staff", centers.NETWORK_ADMIN]):
+		for bad in ([], ["System Manager"], ["Clinic Staff"], ["Clinic Nurse", centers.NETWORK_ADMIN]):
 			with self.subTest(bad), self.assertRaises(frappe.ValidationError):
 				run_as(
 					self.admin, network.save_staff, email=email, full_name="X", center=self.second, roles=bad

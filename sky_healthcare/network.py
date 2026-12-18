@@ -11,26 +11,24 @@ from frappe import _
 from frappe.utils import cint
 
 from sky_healthcare import centers, health, rbac, wards
-from sky_healthcare.api import APP_ROLES, _owner, _require_network_admin, _roles, _writes
+from sky_healthcare.api import APP_ROLES, _owner, _reads, _roles, _writes
 
-# Roles the network admin may give to center staff. New staff roles (doctor, nurse, stock) go here.
-ASSIGNABLE_ROLES = APP_ROLES
-# Every role of this app. Holding one of them is not "other access" in the system.
-OWN_ROLES = frozenset({*APP_ROLES, *rbac.CENTER_ROLES})
+# Roles the network admin gives to center staff, by ticking them. What each allows is in sky_healthcare.rbac.
+ASSIGNABLE_ROLES = rbac.CENTER_ROLES
 
 # ------------------------------------------------------------------ centers
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def companies():
-	_require_network_admin()
 	return frappe.get_all("Company", fields=["name", "abbr", "default_currency"], order_by="name")
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def health_centers():
 	"""Every center with its number of active staff."""
-	_require_network_admin()
 	rows = frappe.get_all(
 		"Health Center",
 		fields=["name", "center_name", "enabled", "company", "warehouse", "phone", "address", "creation"],
@@ -57,7 +55,7 @@ def health_centers():
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_health_center(
 	center_name: str,
 	company: str | None = None,
@@ -100,16 +98,16 @@ def save_health_center(
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def center_wards(center: str):
 	"""Wards and beds of a center. Shows whether a bed is taken, never by whom."""
-	_require_network_admin()
 	if not frappe.db.exists("Health Center", center):
 		frappe.throw(_("Health center not found"), frappe.DoesNotExistError)
 	return wards.tree(center)
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_ward(label: str, center: str | None = None, name: str | None = None):
 	if name:
 		return {"name": wards.rename(name, label)}
@@ -119,7 +117,7 @@ def save_ward(label: str, center: str | None = None, name: str | None = None):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_bed(label: str, ward: str | None = None, name: str | None = None):
 	if name:
 		return {"name": wards.rename(name, label)}
@@ -129,7 +127,7 @@ def save_bed(label: str, ward: str | None = None, name: str | None = None):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def remove_unit(name: str):
 	"""Remove an empty ward, or a bed no patient has used."""
 	wards.remove(name)
@@ -150,9 +148,9 @@ def _staff_rows(user=None):
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def staff(center: str | None = None):
 	"""People who work in the centers, one row each, with their roles and current center."""
-	_require_network_admin()
 	out = {}
 	for u in _staff_rows():
 		role = u.pop("role")
@@ -177,9 +175,9 @@ def _role_list(roles):
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def staff_history(email: str):
 	"""Where a person worked, newest first."""
-	_require_network_admin()
 	if not _staff_rows(email):
 		frappe.throw(_("Staff member not found"), frappe.DoesNotExistError)
 	return frappe.get_all(
@@ -191,7 +189,7 @@ def staff_history(email: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_staff(
 	email: str,
 	full_name: str,
@@ -202,7 +200,7 @@ def save_staff(
 ):
 	"""Create or update a center user. A new center moves the person there; their past records stay where they were made.
 
-	Without `roles`, an existing user keeps theirs and a new one gets Clinic Staff.
+	Without `roles`, an existing user keeps theirs. A new user needs at least one.
 	"""
 	roles = _role_list(roles) if roles is not None else None
 	if not center or not frappe.db.get_value("Health Center", center, "enabled"):
@@ -215,7 +213,7 @@ def save_staff(
 		current = {r.role for r in user.roles}
 		if centers.NETWORK_ADMIN in current:
 			frappe.throw(_("A network administrator cannot also work in a center."))
-		if (current - OWN_ROLES) and "System Manager" not in _roles():
+		if (current - set(ASSIGNABLE_ROLES)) and "System Manager" not in _roles():
 			frappe.throw(
 				_("This user has other access in the system and can only be changed by the system manager.")
 			)
@@ -224,7 +222,9 @@ def save_staff(
 			{"doctype": "User", "email": email, "send_welcome_email": 0, "user_type": "Website User"}
 		)
 	if roles is None:
-		roles = [r.role for r in user.get("roles", []) if r.role in ASSIGNABLE_ROLES] or ["Clinic Staff"]
+		roles = [r.role for r in user.get("roles", []) if r.role in ASSIGNABLE_ROLES]
+		if not roles:
+			frappe.throw(_("Please choose at least one role"))
 	parts = (full_name or "").strip().split(" ", 1)
 	user.first_name = parts[0] or email
 	user.last_name = parts[1] if len(parts) > 1 else ""

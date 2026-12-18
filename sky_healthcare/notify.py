@@ -4,7 +4,7 @@ import frappe
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
 from frappe.utils import add_days, getdate, nowdate
 
-from sky_healthcare import centers
+from sky_healthcare import centers, rbac
 
 EXPIRY_NOTICE_DAYS = 60
 
@@ -38,6 +38,8 @@ def request_created(doc, method=None):
 	center = doc.get(centers.FIELD)
 	if doc.material_request_type != "Purchase" or not center:
 		return
+	# the owner is still Administrator here when the app wrote the request; the flag holds the real person
+	owner = frappe.flags.sky_healthcare_user or doc.owner
 	if doc.get("auto_created_via_reorder"):
 		subject = f"Low stock: reorder requested ({doc.name})"
 		message = f"Stock fell below the minimum level. Request {doc.name} was created."
@@ -45,8 +47,14 @@ def request_created(doc, method=None):
 		subject = (
 			f"Medical request waiting for approval: {doc.name} ({doc.get('custom_urgency') or 'Routine'})"
 		)
-		message = f"{doc.owner} asked for stock. Urgency: {doc.get('custom_urgency')}. {doc.get('custom_reason') or ''}"
-	_send(center_users(center, ["Clinic Admin"]), subject, message, doc.doctype, doc.name)
+		message = (
+			f"{owner} asked for stock. Urgency: {doc.get('custom_urgency')}. {doc.get('custom_reason') or ''}"
+		)
+	roles = [rbac.CLINIC_ADMIN]
+	if owner != "Administrator" and rbac.CLINIC_ADMIN in frappe.get_roles(owner):
+		roles += sorted(rbac.CAPABILITIES["purchase.decide_admin_request"])
+	users = [u for u in center_users(center, roles) if u != owner]
+	_send(users, subject, message, doc.doctype, doc.name)
 
 
 def expiring_batches():
@@ -56,7 +64,7 @@ def expiring_batches():
 		stock = centers.batch_stock(center.warehouse)
 		if not stock:
 			continue
-		users = center_users(center.name, ["Clinic Admin", "Clinic Staff"])
+		users = center_users(center.name, [rbac.CLINIC_ADMIN, rbac.STOCK_MANAGER])
 		for b in frappe.get_all(
 			"Batch",
 			filters={"name": ["in", list(stock)], "expiry_date": day, "disabled": 0},

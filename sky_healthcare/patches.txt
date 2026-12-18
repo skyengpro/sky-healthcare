@@ -7,3 +7,4 @@
 sky_healthcare.patches.rename_pharmacy_roles
 sky_healthcare.patches.rename_pharmacy_warehouse
 sky_healthcare.patches.give_clinic_staff_new_roles
+sky_healthcare.patches.remove_clinic_staff_role

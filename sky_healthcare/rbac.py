@@ -21,6 +21,8 @@ CLINICAL_ROLES = frozenset({DOCTOR, NURSE})
 
 # System Manager reads patient files in the Desk only, so it appears in no center capability here.
 CAPABILITIES = {
+	# anyone who works in a center: the app itself, the dashboard, their notifications
+	"center.use": frozenset(CENTER_ROLES),
 	# patients and their care
 	"patient.read": frozenset({DOCTOR, NURSE}),
 	"patient.create": frozenset({DOCTOR, NURSE}),

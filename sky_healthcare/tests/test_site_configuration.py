@@ -96,9 +96,9 @@ class TestMigration(IntegrationTestCase):
 		self.assertTrue(frappe.db.exists("Appointment Type", health.APPOINTMENT_TYPE))
 
 	def test_role_desk_access_is_restored(self):
-		frappe.db.set_value("Role", "Clinic Staff", "desk_access", 1)
+		frappe.db.set_value("Role", "Clinic Nurse", "desk_access", 1)
 		install.after_migrate()
-		self.assertEqual(frappe.db.get_value("Role", "Clinic Staff", "desk_access"), 0)
+		self.assertEqual(frappe.db.get_value("Role", "Clinic Nurse", "desk_access"), 0)
 
 	def test_settings_are_not_saved_when_nothing_changed(self):
 		install.configure_stock()

@@ -16,10 +16,10 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, getdate, nowdate
 
-STAFF_ROLES = ("Clinic Staff", "Clinic Admin", "System Manager")
-ADMIN_ROLES = ("Clinic Admin", "System Manager")
-APP_ROLES = ("Clinic Staff", "Clinic Admin")
-NETWORK_ROLES = ("Health Network Admin", "System Manager")
+from sky_healthcare import rbac
+
+# Roles of the people who work in a center. What each role may do is in sky_healthcare.rbac.
+APP_ROLES = rbac.CENTER_ROLES
 EXPIRY_WARNING_DAYS = 90
 # Why stock may leave without a patient. Medicine for a patient leaves through a procedure ("Used in a procedure").
 # Older entries keep their earlier reasons ("Dispensed to a patient", "Transfer to ...") in the history.
@@ -40,21 +40,31 @@ def _roles():
 	return set(frappe.get_roles())
 
 
-def _require_staff():
-	"""An app user working in a center. Network administrators manage centers but never see their data."""
-	if frappe.session.user == "Guest" or not (_roles() & set(STAFF_ROLES)):
-		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
-	centers.current()
+def _require(*caps):
+	"""Refuse a caller who holds none of `caps`. A center capability also needs the caller's center."""
+	if frappe.session.user == "Guest" or not any(rbac.can(cap) for cap in caps):
+		frappe.throw(_("You do not have permission to do this."), frappe.PermissionError)
+	if not all(cap.startswith("network.") for cap in caps):
+		centers.current()
 
 
-def _require_admin():
-	_require_staff()
-	if not (_roles() & set(ADMIN_ROLES)):
-		frappe.throw(_("Only a clinic administrator can do this."), frappe.PermissionError)
+def _reads(*caps):
+	"""Check `caps` before a read. The capabilities stay on the function, for tests/test_rbac_coverage."""
+
+	def decorator(fn):
+		@wraps(fn)
+		def wrapper(*args, **kwargs):
+			_require(*caps)
+			return fn(*args, **kwargs)
+
+		wrapper.sky_capabilities = caps
+		return wrapper
+
+	return decorator
 
 
 def _is_admin():
-	return bool(_roles() & set(ADMIN_ROLES))
+	return rbac.CLINIC_ADMIN in _roles()
 
 
 def _company():
@@ -116,21 +126,13 @@ def _check_expected_user():
 		frappe.throw(_("Your session ended. Please sign in again."), SessionChanged)
 
 
-def _require_network_admin():
-	if frappe.session.user == "Guest" or not (_roles() & set(NETWORK_ROLES)):
-		frappe.throw(_("Only a network administrator can do this."), frappe.PermissionError)
-
-
-def _writes(admin=False, network=False):
-	"""Check the caller's app role, then run the write with full rights (see `_as_system`)."""
+def _writes(*caps):
+	"""Check `caps`, then run the write with full rights (see `_as_system`)."""
 
 	def decorator(fn):
 		@wraps(fn)
 		def wrapper(*args, **kwargs):
-			if network:
-				_require_network_admin()
-			else:
-				_require_admin() if admin else _require_staff()
+			_require(*caps)
 			if frappe.flags.sky_healthcare_elevated:
 				return fn(*args, **kwargs)
 			_check_expected_user()
@@ -146,6 +148,7 @@ def _writes(admin=False, network=False):
 						sky_healthcare_user=None, sky_healthcare_roles=None, sky_healthcare_elevated=False
 					)
 
+		wrapper.sky_capabilities = caps
 		return wrapper
 
 	return decorator
@@ -204,7 +207,7 @@ def boot():
 		"csrf_token": frappe.sessions.get_csrf_token(),
 	}
 	# a network administrator gets the admin space only, never a center's data
-	if not (roles & set(APP_ROLES)) and roles & set(NETWORK_ROLES):
+	if not (roles & set(APP_ROLES)) and rbac.can("network.manage", roles):
 		from sky_healthcare.network import ASSIGNABLE_ROLES
 
 		return {
@@ -213,7 +216,8 @@ def boot():
 			"roles": list(ASSIGNABLE_ROLES),
 			"site_name": _site_name(frappe.defaults.get_global_default("company")),
 		}
-	if not (roles & set(STAFF_ROLES)):
+	# a System Manager reads patient files in the Desk only, never through the app
+	if not (roles & set(APP_ROLES)):
 		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
 	try:
 		center = centers.current()
@@ -229,6 +233,8 @@ def boot():
 			"label": frappe.db.get_value("Health Center", center.name, "center_name"),
 		},
 		"is_admin": _is_admin(),
+		"my_roles": sorted(roles & set(APP_ROLES)),
+		"capabilities": rbac.capabilities(roles),
 		"company": company,
 		"currency": frappe.db.get_value("Company", company, "default_currency") if company else None,
 		"site_name": _site_name(company),
@@ -359,6 +365,7 @@ def _with_status(row):
 
 
 @frappe.whitelist()
+@_reads("stock.read")
 def medicines(
 	search: str | None = None,
 	category: str | None = None,
@@ -366,7 +373,6 @@ def medicines(
 	expiry_before: str | None = None,
 ):
 	"""Medicine list with stock, minimum level, nearest expiry and a status."""
-	_require_staff()
 	rows = [_with_status(r) for r in _medicine_rows(search, category)]
 	if status and status != "all":
 		key = {"low": "is_low", "out": "is_out", "expiring": "is_expiring", "expired": "has_expired"}.get(
@@ -379,9 +385,9 @@ def medicines(
 
 
 @frappe.whitelist()
+@_reads("stock.read")
 def medicine(code: str):
 	"""One medicine with its batches and latest movements."""
-	_require_staff()
 	rows = _medicine_rows(name=code)
 	if not rows:
 		frappe.throw(_("Medicine not found"), frappe.DoesNotExistError)
@@ -395,7 +401,7 @@ def medicine(code: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("catalogue.edit")
 def add_category(name: str):
 	"""Add a medicine category (a group under "Medicine"). An existing one is returned as it is."""
 	name = " ".join((name or "").split())
@@ -420,7 +426,7 @@ def add_category(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=True)
+@_writes("catalogue.delete")
 def delete_category(name: str):
 	"""Remove a medicine category that no medicine uses any more (administrators only)."""
 	if name == "Medicine" or name not in _medicine_groups():
@@ -442,7 +448,7 @@ def delete_category(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("catalogue.edit")
 def save_medicine(
 	name: str,
 	category: str,
@@ -460,7 +466,6 @@ def save_medicine(
 	client_id: str | None = None,
 ):
 	"""Create a medicine, or update one when `code` is given. Optionally receives its first stock."""
-	_require_staff()
 	if not code and (done := _existing("Item", client_id)):
 		return {"code": done}
 	name = (name or "").strip()
@@ -546,7 +551,7 @@ def save_medicine(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("catalogue.delete")
 def delete_medicine(code: str):
 	"""Remove a medicine from the list (clinic staff and administrators).
 
@@ -596,7 +601,7 @@ def _submit(doc):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("stock.receive")
 def add_stock(
 	medicine: str,
 	qty: int | float | str,
@@ -607,7 +612,6 @@ def add_stock(
 	client_id: str | None = None,
 ):
 	"""Record a delivery: one batch with its expiry date, added to the Medical Store."""
-	_require_staff()
 	if done := _existing("Stock Entry", client_id):
 		return {"stock_entry": done, "duplicate": True}
 	qty, date = flt(qty), getdate(date or nowdate())
@@ -702,7 +706,7 @@ def _allocate(medicine, qty, expired):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("issue.request")
 def give_out(
 	medicine: str,
 	qty: int | float | str,
@@ -712,7 +716,6 @@ def give_out(
 	client_id: str | None = None,
 ):
 	"""Record stock leaving the store. Valid (unexpired) batches with the earliest expiry go first."""
-	_require_staff()
 	if done := _existing("Stock Entry", client_id):
 		return {"stock_entry": done, "duplicate": True}
 	qty = flt(qty)
@@ -754,7 +757,7 @@ def give_out(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("purchase.request")
 def request_stock(
 	medicine: str | None = None,
 	qty: int | float | str | None = None,
@@ -771,7 +774,6 @@ def request_stock(
 	devices with an older version of the app can still have waiting to be sent. Without `needed_by`
 	(older versions of the app), the date comes from the urgency.
 	"""
-	_require_staff()
 	if not name and (done := _existing("Material Request", client_id)):
 		return {"request": done, "duplicate": True}
 	lines = _request_lines(medicine, qty, items)
@@ -867,6 +869,20 @@ def _can_edit_request(owner):
 	return owner == _owner() or _is_admin()
 
 
+def _made_by_clinic_admin(owner, automatic=False):
+	# a request ERPNext made on low stock is owned by Administrator, who holds every role
+	return not automatic and owner != "Administrator" and rbac.CLINIC_ADMIN in frappe.get_roles(owner)
+
+
+def _can_decide_request(owner, automatic=False):
+	"""Nobody decides their own request. A clinic administrator's request goes to a doctor or a stock manager."""
+	if owner == _owner():
+		return False
+	if _made_by_clinic_admin(owner, automatic):
+		return rbac.can("purchase.decide") or rbac.can("purchase.decide_admin_request")
+	return rbac.can("purchase.decide")
+
+
 def _update_request(name, lines, urgency, reason, needed_by=None):
 	centers.check("Material Request", name, "Request")
 	mr = frappe.get_doc("Material Request", name)
@@ -933,8 +949,8 @@ def _request_items(names):
 
 
 @frappe.whitelist()
+@_reads("purchase.request")
 def requests(status: str | None = None, limit: int | str = 100):
-	_require_staff()
 	rows = frappe.db.sql(
 		"""
 		select mr.name, mr.custom_request_number as number, mr.transaction_date as date,
@@ -957,6 +973,7 @@ def requests(status: str | None = None, limit: int | str = 100):
 		r.update(lines[r.name][0])
 		r.state = _request_status(r)
 		r.can_edit = _can_edit_request(r.owner)
+		r.can_decide = _can_decide_request(r.owner, r.automatic)
 		r.requested_by = _("Automatic (low stock)") if r.automatic else names.get(r.owner, r.owner)
 	if status and status != "all":
 		rows = [r for r in rows if r.state == status]
@@ -964,14 +981,22 @@ def requests(status: str | None = None, limit: int | str = 100):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=True)
+@_writes("purchase.decide", "purchase.decide_admin_request")
 def decide_request(name: str, action: str, note: str | None = None):
-	"""Approve or reject a pending request (administrators only)."""
-	_require_admin()
+	"""Approve or reject a pending request. See `_can_decide_request` for who may."""
 	centers.check("Material Request", name, "Request")
+	# held until commit, so two people deciding at once cannot both pass the checks below
+	frappe.db.get_value("Material Request", name, "name", for_update=True)
 	mr = frappe.get_doc("Material Request", name)
 	if mr.docstatus != 0 or mr.custom_rejected:
 		frappe.throw(_("This request has already been handled."))
+	if mr.owner == _owner():
+		frappe.throw(_("You cannot decide your own request."), frappe.PermissionError)
+	if not _can_decide_request(mr.owner, mr.auto_created_via_reorder):
+		frappe.throw(
+			_("A clinic administrator decides this request."),
+			frappe.PermissionError,
+		)
 	mr.flags.ignore_permissions = True
 	if action == "approve":
 		mr.custom_decision_note = note or ""
@@ -1047,6 +1072,7 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 
 
 @frappe.whitelist()
+@_reads("stock.read")
 def movements(
 	medicine: str | None = None,
 	from_date: str | None = None,
@@ -1054,14 +1080,13 @@ def movements(
 	kind: str | None = None,
 	limit: int | str = 200,
 ):
-	_require_staff()
 	return _movements(medicine, from_date, to_date, kind, limit)
 
 
 @frappe.whitelist()
+@_reads("stock.read")
 def expiring(days: int | str = EXPIRY_WARNING_DAYS):
 	"""Batches with stock in this center that expire within `days` days, and those already expired."""
-	_require_staff()
 	until = getdate(add_days(nowdate(), cint(days)))
 	groups = set(_medicine_groups())
 	items = {}
@@ -1094,8 +1119,8 @@ def expiring(days: int | str = EXPIRY_WARNING_DAYS):
 
 
 @frappe.whitelist()
+@_reads("center.use")
 def dashboard():
-	_require_staff()
 	meds = [_with_status(r) for r in _medicine_rows()]
 	exp = expiring()
 	reqs = requests(limit=50)
@@ -1122,7 +1147,7 @@ def dashboard():
 		)
 	low = [m for m in meds if m.is_low or m.is_out]
 	return {
-		"care": health.care_summary() if health.has_health() else None,
+		"care": health.care_summary() if health.has_health() and rbac.can("care.counts") else None,
 		"health": {
 			k: len([m for m in meds if m.status == k]) for k in ("ok", "low", "out", "expiring", "expired")
 		},
@@ -1193,12 +1218,12 @@ def _top_out(days=30, limit=6):
 
 
 @frappe.whitelist()
+@_reads("center.use")
 def notifications():
 	"""What needs action now, plus this user's notification history."""
-	_require_staff()
 	meds = [_with_status(r) for r in _medicine_rows()]
 	exp = expiring()
-	pending = [r for r in requests(limit=50) if r.state == "pending"] if _is_admin() else []
+	pending = [r for r in requests(limit=50) if r.state == "pending" and r.can_decide]
 	log = frappe.get_all(
 		"Notification Log",
 		filters={"for_user": frappe.session.user},
@@ -1219,8 +1244,8 @@ def notifications():
 
 
 @frappe.whitelist(methods=["POST"])
+@_reads("center.use")
 def mark_notifications_read():
-	_require_staff()
 	frappe.db.set_value(
 		"Notification Log", {"for_user": frappe.session.user, "read": 0}, "read", 1, update_modified=False
 	)

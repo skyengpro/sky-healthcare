@@ -1,9 +1,8 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-# Clinic Staff is the role before RBAC: its users also get Nurse and Stock Manager (patch give_clinic_staff_new_roles).
+# What each center role may do is in sky_healthcare.rbac.
 ROLES = [
-	"Clinic Staff",
 	"Clinic Admin",
 	"Clinic Doctor",
 	"Clinic Nurse",
@@ -196,6 +195,16 @@ HEALTH_FIELDS = {
 			"insert_after": "mobile",
 		},
 		center_field("custom_client_id"),
+		{
+			# only this doctor edits the patient; the clinic administrator or the doctor hands it over
+			"fieldname": "custom_assigned_doctor",
+			"label": "Assigned Doctor",
+			"fieldtype": "Link",
+			"options": "User",
+			"read_only": 1,
+			"search_index": 1,
+			"insert_after": "custom_health_center",
+		},
 	],
 	"Vital Signs": [center_field("company")],
 	"Medication Request": [center_field("company")],

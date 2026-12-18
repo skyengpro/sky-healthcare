@@ -11,7 +11,7 @@ from frappe import _
 from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_datetime
 
 from sky_healthcare import centers, wards
-from sky_healthcare.api import _require_staff, _writes
+from sky_healthcare.api import _reads, _writes
 
 IN_HOSPITAL = ("Admission Scheduled", "Admitted", "Discharge Scheduled")
 MAX_NOTE = 1000
@@ -120,17 +120,17 @@ def stays(patient=None, in_hospital=False):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def in_hospital():
 	"""Patients in hospital now, in this center."""
-	_require_staff()
 	_require_health()
 	return stays(in_hospital=True)
 
 
 @frappe.whitelist()
+@_reads("stay.manage")
 def free_beds():
 	"""Free beds of this center, by ward."""
-	_require_staff()
 	_require_health()
 	out = []
 	for ward in wards.tree(centers.name()):
@@ -165,7 +165,7 @@ def _check_bed(bed):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("stay.manage")
 def admit(
 	consultation: str,
 	bed: str,
@@ -230,7 +230,7 @@ def admit(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("stay.manage")
 def discharge(name: str, note: str | None = None):
 	"""The patient leaves hospital now. Their bed becomes free."""
 	_require_health()

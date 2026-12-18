@@ -2,17 +2,21 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from sky_healthcare import network, rbac
-from sky_healthcare.patches import give_clinic_staff_new_roles
+from sky_healthcare.patches import give_clinic_staff_new_roles, remove_clinic_staff_role
 from sky_healthcare.setup import install
 from sky_healthcare.tests.test_centers import make_network_admin
 from sky_healthcare.tests.utils import default_center, make_staff, run_as
 
 
-def staff_with(role):
-	# the admin space gives the new roles from phase 4; until then they are added here
-	user = make_staff("Clinic Staff")
-	frappe.get_doc("User", user).add_roles(role)
-	return user
+def legacy_staff():
+	"""A user from before the roles were split. The admin space no longer gives Clinic Staff."""
+	if not frappe.db.exists("Role", "Clinic Staff"):
+		frappe.get_doc({"doctype": "Role", "role_name": "Clinic Staff", "desk_access": 0}).insert()
+	email = make_staff(rbac.CLINIC_ADMIN)
+	user = frappe.get_doc("User", email)
+	user.set("roles", [{"role": "Clinic Staff"}])
+	user.save()
+	return email
 
 
 def roles_of(user):
@@ -70,7 +74,7 @@ class TestChecks(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		install.create_roles()
-		cls.stock = staff_with(rbac.STOCK_MANAGER)
+		cls.stock = make_staff(rbac.STOCK_MANAGER)
 
 	def test_require_refuses_a_missing_capability(self):
 		run_as(self.stock, rbac.require, "stock.receive")
@@ -98,12 +102,12 @@ class TestClinicStaffMigration(IntegrationTestCase):
 		install.create_roles()
 
 	def test_clinic_staff_gets_nurse_and_stock_manager_and_keeps_its_role(self):
-		staff = make_staff("Clinic Staff")
+		staff = legacy_staff()
 		give_clinic_staff_new_roles.execute()
 		self.assertLessEqual({"Clinic Staff", rbac.NURSE, rbac.STOCK_MANAGER}, roles_of(staff))
 
 	def test_running_it_again_changes_nothing(self):
-		staff = make_staff("Clinic Staff")
+		staff = legacy_staff()
 		give_clinic_staff_new_roles.execute()
 		before = frappe.db.get_value("User", staff, "modified")
 		give_clinic_staff_new_roles.execute()
@@ -114,16 +118,27 @@ class TestClinicStaffMigration(IntegrationTestCase):
 		give_clinic_staff_new_roles.execute()
 		self.assertTrue(roles_of(admin).isdisjoint({rbac.NURSE, rbac.STOCK_MANAGER}))
 
-	def test_the_network_admin_can_still_edit_a_migrated_person(self):
-		staff = make_staff("Clinic Staff")
+	def test_clinic_staff_is_then_removed_and_its_users_keep_the_new_roles(self):
+		staff = legacy_staff()
 		give_clinic_staff_new_roles.execute()
+		remove_clinic_staff_role.execute()
+		self.assertEqual(
+			roles_of(staff) & {"Clinic Staff", rbac.NURSE, rbac.STOCK_MANAGER},
+			{rbac.NURSE, rbac.STOCK_MANAGER},
+		)
+		self.assertFalse(frappe.db.exists("Role", "Clinic Staff"))
+
+	def test_the_network_admin_can_still_edit_a_migrated_person(self):
+		staff = legacy_staff()
+		give_clinic_staff_new_roles.execute()
+		remove_clinic_staff_role.execute()
 		run_as(
 			make_network_admin(),
 			network.save_staff,
 			email=staff,
 			full_name="Renamed Staff",
 			center=default_center(),
-			roles=["Clinic Staff"],
+			roles=[rbac.NURSE, rbac.STOCK_MANAGER],
 		)
 		self.assertEqual(frappe.db.get_value("User", staff, "first_name"), "Renamed")
 		self.assertLessEqual({rbac.NURSE, rbac.STOCK_MANAGER}, roles_of(staff))

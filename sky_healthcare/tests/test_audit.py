@@ -64,13 +64,19 @@ class TestAudit(IntegrationTestCase):
 		self.assertEqual(stamps("Clinical Procedure", result["name"]), (self.staff, self.staff))
 		self.assertEqual(stamps("Stock Entry", result["stock_entry"]), (self.staff, self.staff))
 
-	def test_an_edit_keeps_the_creator_and_records_the_editor(self):
+	def handed_over(self):
+		# only the assigned doctor edits a patient, so the creator hands it to the other doctor first
 		patient = run_as(self.staff, make_patient)
+		run_as(self.staff, health.assign_patient, patient=patient, doctor=self.other)
+		return patient
+
+	def test_an_edit_keeps_the_creator_and_records_the_editor(self):
+		patient = self.handed_over()
 		run_as(self.other, health.save_patient, first_name="Edited", sex="Female", name=patient)
 		self.assertEqual(stamps("Patient", patient), (self.staff, self.other))
 
 	def test_change_history_names_the_real_user(self):
-		patient = run_as(self.staff, make_patient)
+		patient = self.handed_over()
 		with patch("frappe.in_test", False):  # Frappe keeps no change history during tests
 			run_as(self.other, health.save_patient, first_name="Changed", sex="Female", name=patient)
 		version = frappe.get_all(
