@@ -4,8 +4,8 @@ Healthcare Management keeps working when the connection is lost and sends what w
 
 ## For staff
 
-- **You can keep working.** Registering patients, consultations, treatments, medicines, stock in and out and medical requests all work
-  with no connection. What you do appears at once, with a small "Waiting to be sent" tag.
+- **You can keep working.** Registering patients, consultations, treatments, medicines, stock in, medical
+  requests and asking to give stock out all work with no connection, each for the people whose role allows it. What you do appears at once, with a small "Waiting to be sent" tag.
 - **The bar at the top** tells you where you are:
   - *You're offline.* Your changes are saved on this device. It shows how old the data on screen is.
   - *Back online. Sending...* Your changes are being sent. Wait for the next message.
@@ -14,8 +14,8 @@ Healthcare Management keeps working when the connection is lost and sends what w
   - *Your session ended.* Sign in again. Your saved changes are kept and sent after you sign in.
 - **The pill next to the language switch** counts the changes still waiting. Open it to see them. A refused change shows the reason,
   with **Try again** and **Discard**.
-- **Needs a connection:** changing a password, approving or rejecting a request, deleting a medicine or a category, admitting a
-  patient to hospital or discharging them. The network admin space (centers, staff, patient list, wards and beds) works online only.
+- **Needs a connection:** changing a password, approving or rejecting a request, changing, withdrawing or cancelling a stock
+  out request, deleting a medicine or a category, admitting a patient to hospital or discharging them. The network admin space (centers, staff, patient list, wards and beds) works online only.
 - **Do not clear the browser's site data** while changes wait: they live on the device until they are sent. Logging out asks first.
 - **Open the app online once** on each device, and again after a long time, so the data kept on it is recent.
 
@@ -46,8 +46,10 @@ Rules worth knowing:
   it works on, and the tabs tell each other (BroadcastChannel) to read the list again. Right before sending, a tab reads the stored
   copy of the change: if it was sent, changed or discarded elsewhere, it uses that. Closing a tab never loses a change.
 - **Gateway errors.** 502, 503 and 504 count as failed tries (same delay and limit as 500), they never turn the app "offline".
-- **Dates.** A change made offline is dated the day it was made (consultation, stock in and out, treatment): the app adds the date
-  when it queues the change.
+- **Dates.** A change made offline is dated the day it was made (consultation, stock in, stock out request, treatment): the
+  app adds the date when it queues the change. An approved stock out leaves the stock on the day it is approved.
+- **Stock out requests.** A request made offline appears in the list of requests as waiting. It does not lower the stock shown, and
+  neither does the request once it is sent: only the approval does.
 - **Dependencies.** If a change is refused, every change that needs it (directly or through another) is marked failed with it.
   *Try again* on the first change releases all of them. Discarding it discards them. A change is never sent with a temporary id.
 - **People.** Changes are tagged with their user. Only the signed-in person's changes are shown, counted and sent, and nothing is
@@ -74,8 +76,9 @@ Rules worth knowing:
 ## Tests
 
 - `cd frontend && npm run test:offline`: unit tests of the overlay, of the pages each role opens and of when the copy is deleted (no browser).
-- `node tests/offline_e2e.mjs <site> <staff-email> <staff-pw>`: browser test with the network cut (needs Chrome and `puppeteer-core`).
-- `node tests/offline_review_e2e.mjs <site> <staff-email> <staff-pw> [<other-staff-email> <other-staff-pw>]`: edge cases: two tabs, discard while sending, dependent changes, another person's changes, storage failure, 504 answers, slow start, finishing a treatment, someone else signing in from another tab (needs the second user), logging out offline.
+- `node tests/offline_e2e.mjs <site> tests/accounts.json`: browser test with the network cut (needs Chrome and `puppeteer-core`).
+- `node tests/offline_review_e2e.mjs <site> tests/accounts.json`: edge cases: two tabs, discard while sending, dependent changes, another person's changes, storage failure, 504 answers, slow start, finishing a treatment, someone else signing in from another tab, logging out offline.
+- The accounts file is described in the [README](../README.md#tests).
 - `python3 tests/api_smoke.py` and `tests/health_smoke.py`: a change sent twice is recorded once.
 
 ## Limits

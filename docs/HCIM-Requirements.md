@@ -74,10 +74,15 @@ The solution reuses existing Sky ERP modules and adds a simplified screen set ma
 
 | Role | Who | What they can do |
 |---|---|---|
-| **Staff** | Nurses, pharmacists, store keepers | Register patients, receive stock, dispense medicines, ask for medicines, record expired returns, see reports |
-| **Administrator** | Health center manager, Mr. Emmanuel **TBC** | Everything staff can do, plus approve or reject requests, manage users, and cancel a wrong entry |
+| **Doctor** | Doctors | Register patients, write consultations, give medicines to a patient, correct the file of their own patients, ask for medicines |
+| **Nurse** | Nurses | Register patients, record vital signs, give medicines to a patient, ask for medicines |
+| **Stock manager** | Pharmacists, store keepers | Receive stock, ask to take damaged or expired stock out, ask for medicines. Does not see patients |
+| **Clinic administrator** | Health center manager, Mr. Emmanuel **TBC** | Approve or reject requests, but never their own, and cancel a stock out that was approved by mistake. Does not see patient files |
+| **Network administrator** | The person who runs the centers **TBC** | Create users and give them their roles, and manage the health centers. Sees a list of patients without their files |
 
-**TBC:** whether staff may also cancel a wrong entry or adjust the stock, or administrators only.
+One person can hold several roles, for example a nurse who also keeps the store. The network administrator holds no other role.
+
+Medicine given to a patient by mistake is cancelled by a doctor or a nurse, with a reason, and the stock goes back. Stock that leaves without a patient always waits for a clinic administrator's approval.
 
 ---
 
@@ -87,7 +92,7 @@ The solution reuses existing Sky ERP modules and adds a simplified screen set ma
 
 1. The system shows medicines that are running low.
 2. Staff ask for the medicine they need, with quantity and urgency.
-3. An administrator approves or rejects the request.
+3. A clinic administrator approves or rejects the request.
 4. The approved request reaches Mr. Emmanuel **TBC: inside the system, or as a printed or PDF document**.
 5. When the medicines arrive they are received into stock.
 
@@ -95,7 +100,7 @@ The solution reuses existing Sky ERP modules and adds a simplified screen set ma
 
 **Dispensing to a patient.** Staff open the patient's file and dispense the medicines. The system uses the batch that expires first, refuses expired medicine, and refuses a quantity larger than what is available. A wrong entry can be cancelled with a reason, and the stock goes back.
 
-**Returning expired medicine.** The system lists expired medicine and medicine expiring soon. Staff choose the batch and quantity to return and who receives it **TBC**. The stock goes down and the return is recorded.
+**Returning expired medicine.** The system lists expired medicine and medicine expiring soon. A stock manager asks for the quantity to return, with a note on who receives it **TBC**. When a clinic administrator approves, the stock goes down, starting with the batch that expired first, and the return is recorded.
 
 **Registering a patient.** Staff search first to avoid duplicates, then register the patient. The patient's file shows the medicines given to them.
 
@@ -173,8 +178,8 @@ The solution reuses existing Sky ERP modules and adds a simplified screen set ma
 
 | Requirement | Priority | Basis |
 |---|---|---|
-| The administrator creates, disables and resets the password of users | Must | Proposed |
-| Two roles, Staff and Administrator, with the rights listed in section 4 | Must | Proposed |
+| The network administrator creates, disables and resets the password of users | Must | Proposed |
+| Five roles, with the rights listed in section 4 | Must | Proposed |
 | Keep a trail of who did what and when | Must | Confirmed |
 | Dashboard: medicines, to restock, expiring soon, patients, waiting requests | Must | Proposed |
 | Stock movements report with filters, exportable to Excel | Must | Confirmed |
@@ -233,7 +238,7 @@ The solution reuses existing Sky ERP modules and adds a simplified screen set ma
 | 1 | Does Mr. Emmanuel approve requests and receive expired medicine inside the system, or only on paper or PDF? |
 | 2 | Is the delivery or receipt number needed for each receipt, in addition to where it came from? |
 | 3 | What does an expired return need: receiver name, signature, a return slip, a disposal certificate? |
-| 4 | Who may cancel a wrong entry and who may adjust the stock: staff or administrators only? |
+| 4 | Are the five roles and their rights in section 4 right for each health center? |
 | 5 | Which patient details are required, and are there legal rules about them? |
 | 6 | Are there medicines without an expiry date, or needing special handling? |
 | 7 | What internet, devices and printers does the pilot health center have? |
@@ -272,7 +277,7 @@ The pilot is accepted by Mr. Emmanuel when these checks pass in the health cente
 7. A medicine below its minimum shows as "to restock", and a request can be raised and approved.
 8. A wrong dispensing is cancelled with a reason and the stock goes back.
 9. Work done offline is recorded once, not twice, when the connection returns.
-10. Staff cannot approve a request.
+10. Only a clinic administrator can approve a request, and never their own.
 11. The application is comfortable to use on a phone, a tablet and a computer.
 
 ---

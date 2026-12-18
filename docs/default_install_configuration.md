@@ -10,16 +10,28 @@ Everything here is stored in the site's own database. Configuring, or later chan
 
 ## Roles
 
+A person works in one center with one or more of the first four roles, and the roles add up.
+
 | Role | Access in the app |
 |---|---|
-| `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports of their own center |
-| `Clinic Admin` | Same, and approves or rejects the requests of their center and deletes categories |
+| `Clinic Doctor` | Patients and their care: registers patients, writes consultations, records vital signs and treatments, admits and discharges, adds treatment types and laboratory tests. Edits only the patients assigned to them, and may hand those over to another doctor |
+| `Clinic Nurse` | Patients and their care: registers patients, records vital signs and treatments, admits and discharges. Does not write consultations or edit a patient |
+| `Clinic Stock Manager` | Receives stock, edits the medicine list, asks to give stock out. No patient data |
+| `Clinic Admin` | Approves or rejects the requests of their center, never their own; cancels an approved stock out; edits the medicine list, treatment types and laboratory tests; the only one who deletes medicines, categories and laboratory tests; chooses the doctor of a patient. No patient files |
 | `Health Network Admin` | The admin space only: health centers, their wards and beds, the people who work in them, and a read-only list of every center's patients (name, sex, age, phone, registration date). No patient files, stock or requests |
-| `Clinic Doctor` | Being introduced (role-based access). Patients and their care; the only role that edits a patient |
-| `Clinic Nurse` | Being introduced. Patients and their care; registers patients but does not edit them |
-| `Clinic Stock Manager` | Being introduced. Medicines and stock, no patient data |
 
-The last three roles come from the role-based access work in [rbac-and-stock-issue-approval-design.md](rbac-and-stock-issue-approval-design.md). Until it is complete the app still checks `Clinic Staff` and `Clinic Admin` only. At the update that adds them, every `Clinic Staff` user also gets `Clinic Nurse` and `Clinic Stock Manager`, so their access stays the same.
+Everyone in a center sees its medicines, stock and reports and can ask for medicines to be ordered. Only doctors and nurses see in the stock history who was treated. The full table is in [rbac-and-stock-issue-approval-design.md](rbac-and-stock-issue-approval-design.md#3-roles-and-capabilities); the code is `sky_healthcare/rbac.py`.
+
+### Updating from `Clinic Staff`
+
+The old role `Clinic Staff` is removed by the migration. Each person who held it becomes `Clinic Nurse` and `Clinic Stock Manager`. `Clinic Admin` no longer opens patient files, records care or receives stock. On each site:
+
+1. **Before the update**, list the Clinic Admins who also treat patients, and the people who write consultations.
+2. Update the app and migrate the site. Until step 3 is done, nobody can write a consultation: the migration makes no one a doctor.
+3. **Right after**, the network administrator gives `Clinic Doctor` to the doctors, and `Clinic Doctor` or `Clinic Nurse` to the administrators of step 1 who treat patients, then reviews the roles of everyone else on the staff screen. Each center needs a Clinic Admin to approve stock outs, and a second one if the first also holds `Clinic Stock Manager`, because nobody approves their own request.
+4. Each person opens the app once with a connection on each of their devices. This deletes the data they may no longer keep on it.
+
+### How access is checked
 
 None of these roles has Desk access or permissions on documents. A network administrator cannot also hold a center role. Network administrators are created by a System Manager in the Desk (role `Health Network Admin`), or with `"role": "network"` in the site setup file. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
 
@@ -74,7 +86,7 @@ A site holds one or more health centers (DocType `Health Center`). Each center h
 - **First center.** The first migration with centers creates one named after the default company, on the existing `Medical Store`, assigns every app user to it and sets the center of every existing record. It runs only while the site has no center.
 - **Automatic reorder.** ERPNext makes one request per company. A request that holds the stores of several centers is split into one request per center.
 - **Wards and beds.** The network administrator adds the wards of a center and their beds. They are Healthcare Service Units: one group per center under the company's `All Healthcare Service Units`, a group per ward, and one unit per bed of type `Inpatient Bed`. A unit is named after its label and its parent (for example `Bed 1 - Ward A - Main Center - MC`). An occupied bed cannot be renamed or removed, and a bed a patient has used stays in the records.
-- **Notifications.** New requests reach the administrators of their center, expiring batches the staff of their center (daily, 60 days ahead). The site-wide Notifications the app used to install are removed at migration.
+- **Notifications.** New requests, to order or to give stock out, reach the clinic administrators of their center, expiring batches the staff of their center (daily, 60 days ahead). The site-wide Notifications the app used to install are removed at migration.
 
 A center is closed (disabled), never deleted. The staff of a closed center cannot sign in to the app until they are moved.
 
@@ -110,7 +122,7 @@ An item keeps its kind: it can change category only within it.
 In a consultation a doctor can ask for laboratory tests, each with an instruction (for example "fasting"). They are separate from treatments and use nothing from the stock.
 
 - **The list.** Each test is a Lab Test Template of Frappe Health, shared by every center. The install and each migration add the missing tests of a starting list (malaria, blood count, glucose, urinalysis and others). A name typed in a consultation that is not in the list joins it, for every center.
-- **Adding and deleting.** The **Laboratory tests** page, under Care, lists them. Any staff member can add one; only a `Clinic Admin` can delete one. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
+- **Adding and deleting.** The **Laboratory tests** page, under Care, lists them. A `Clinic Doctor` or a `Clinic Admin` can add one; only a `Clinic Admin` can delete one. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
 - **The order.** Finishing the consultation creates one Service Request per test. They are listed in the **Laboratory tests** tab of the patient file. After that they cannot be changed in the app.
 - **Results** are not recorded in the app.
 

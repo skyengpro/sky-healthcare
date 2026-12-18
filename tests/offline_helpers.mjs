@@ -1,11 +1,13 @@
-// Offline test: use the app with the network cut (patient, consultation, medicine, stock), then reconnect and
-// Helpers for offline_e2e.mjs
+// Helpers for offline_e2e.mjs and offline_review_e2e.mjs
+import fs from 'fs'
 import puppeteer from 'puppeteer-core'
-const [S, S_USER, S_PW] = process.argv.slice(2)
+const [S, ACCOUNTS] = process.argv.slice(2)
 export { S }
+export const accounts = JSON.parse(fs.readFileSync(ACCOUNTS, 'utf8'))
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-export async function start(user = S_USER, pwd = S_PW, size = { width: 1280, height: 860 }) {
-  const b = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'], protocolTimeout: 60000 })
+export async function start(user = accounts.all_round.email, pwd = accounts.all_round.password, size = { width: 1280, height: 860 }) {
+  const browser = await puppeteer.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'], protocolTimeout: 60000 })
+  const b = await browser.createBrowserContext() // its tabs share one session, as in e2e.mjs; the browser closes when the script exits
   const p = await b.newPage(); await p.setViewport(size)
   p.on('pageerror', (e) => console.log('PAGEERROR', e.message.slice(0, 200)))
   await p.goto(S + '/sky-healthcare/login', { waitUntil: 'networkidle0' })
@@ -57,4 +59,13 @@ export async function serverClient(site, user, pwd) {
   }
   const read = async (method, query = '') => (await (await fetch(site + '/api/method/' + (method.includes('.') ? method : 'sky_healthcare.api.' + method) + query, { headers: { cookie } })).json()).message
   return { call, read }
+}
+
+/** The treatment type and the medicine in stock that the offline tests start from, made on the first run. */
+export async function prepare(server) {
+  const H = 'sky_healthcare.health.'
+  if (!(await server.read('medicines')).some((m) => m.stock >= 10 && !m.expired_qty))
+    await server.call('save_medicine', { name: 'ZZ Offline stock', category: 'Analgesic', unit: 'Tablet', qty: 500, expiry: '2030-01-31' })
+  if (!(await server.read(H + 'procedure_templates')).some((x) => x.name === 'Fever care'))
+    await server.call(H + 'save_procedure_template', { template: 'Fever care', items: [] })
 }

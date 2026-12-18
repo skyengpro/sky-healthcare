@@ -677,7 +677,7 @@ def save_medicine(
 @frappe.whitelist(methods=["POST"])
 @_writes("catalogue.delete")
 def delete_medicine(code: str):
-	"""Remove a medicine from the list (clinic staff and administrators).
+	"""Remove a medicine from the list (Clinic Admin).
 
 	A medicine that still has stock cannot be removed. One that was never used is deleted. One with
 	history is archived instead (disabled), because ERPNext must keep its stock ledger; it disappears

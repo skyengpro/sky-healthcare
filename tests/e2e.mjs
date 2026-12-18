@@ -1,12 +1,13 @@
 // End-to-end test of the Healthcare Management PWA in headless Chrome.
 //
-// Usage: node tests/e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir] [<network-email> <network-pw>]
-// The network administrator journey (admin space) runs only when its login is given.
-// Needs `puppeteer-core` and Google Chrome. Creates a medicine called "E2E Ceftriaxone <random>".
+// Usage: node tests/e2e.mjs <site-url> <accounts.json> [screenshot-dir]
+// Uses one person per role: stock, admin, nurse, doctor and, if its account is given, network (see accounts.example.json).
+// Needs `puppeteer-core` and Chrome (CHROME=/path to override). Creates a medicine called "E2E Ceftriaxone <random>".
 import puppeteer from 'puppeteer-core'
 import fs from 'fs'
 
-const [SITE, S_USER, S_PW, A_USER, A_PW, SHOTS = 'screenshots', N_USER, N_PW] = process.argv.slice(2)
+const [SITE, ACCOUNTS, SHOTS = 'screenshots'] = process.argv.slice(2)
+const accounts = JSON.parse(fs.readFileSync(ACCOUNTS, 'utf8'))
 fs.mkdirSync(SHOTS, { recursive: true })
 const MED = `E2E Ceftriaxone ${Math.random().toString(36).slice(2, 6)}`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -26,7 +27,7 @@ async function check(label, ok, extra = '') {
 }
 
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome',
+  executablePath: process.env.CHROME || '/usr/bin/google-chrome',
   headless: true,
   args: ['--no-sandbox', '--lang=en-GB'],
 })
@@ -112,10 +113,10 @@ const api = (page, method, args = {}) =>
     const r = await fetch(`/api/method/sky_healthcare.api.${method}?${new URLSearchParams(args)}`)
     return (await r.json()).message
   }, method, args)
-async function login(page, user, pw, landing = 'Good') {
+async function login(page, role, landing = 'Good') {
   await page.goto(`${SITE}/sky-healthcare/login`, { waitUntil: 'networkidle0' })
-  await fill(page, 'Email', user)
-  await fill(page, 'Password', pw)
+  await fill(page, 'Email', accounts[role].email)
+  await fill(page, 'Password', accounts[role].password)
   await sleep(400)
   await click(page, 'Log in')
   await page.waitForFunction(() => !location.pathname.endsWith('/login'), { timeout: 30000 })
@@ -134,105 +135,126 @@ process.on('unhandledRejection', async (e) => {
   process.exit(1)
 })
 
-// ---- staff journey (desktop) ------------------------------------------------------------
-const staff = await newPage()
-current = staff
-await login(staff, S_USER, S_PW)
-await check('staff logs in and lands on the dashboard', (await text(staff)).includes('Good'))
-await shot(staff, '01-dashboard')
+// ---- stock manager journey (desktop) ------------------------------------------------------------
+const stock = await newPage()
+current = stock
+await login(stock, 'stock')
+await check('the stock manager logs in and lands on the dashboard', (await text(stock)).includes('Good'))
+await shot(stock, '01-dashboard')
 
-const swScope = await staff.evaluate(() => Promise.race([
+const swScope = await stock.evaluate(() => Promise.race([
   navigator.serviceWorker.ready.then((r) => r.scope),
   new Promise((r) => setTimeout(() => r(null), 8000)),
 ]))
 await check('service worker installed for /sky-healthcare/', swScope?.endsWith('/sky-healthcare/'), swScope)
-const manifest = await staff.evaluate(async () => (await fetch(document.querySelector('link[rel=manifest]').href)).json())
+const manifest = await stock.evaluate(async () => (await fetch(document.querySelector('link[rel=manifest]').href)).json())
 await check('web app manifest is valid', manifest.start_url === '/sky-healthcare/' && manifest.icons.length === 3)
 
 // add a medicine with starting stock
-await click(staff, 'Medicines / consumables', 'a')
-await waitText(staff, 'products on your list')
-await shot(staff, '02-medicines')
-await click(staff, 'New medicine')
-await fill(staff, 'Medicine name', MED, 'dialog')
-await choose(staff, 'Category', 'Antibiotic', 'dialog')
-await choose(staff, 'Dosage form', 'Injection', 'dialog')
-await fill(staff, 'Strength', '1g', 'dialog')
-await choose(staff, 'Counted in', 'Vial', 'dialog')
-await fill(staff, 'Minimum stock', '10', 'dialog')
-await fill(staff, 'Storage location', 'Fridge 1', 'dialog')
-await fill(staff, 'Quantity received', '50', 'dialog')
-await fill(staff, 'Price per unit', '1500', 'dialog')
-await fill(staff, 'Expiry date', '2029-05-31', 'dialog')
-await shot(staff, '03-add-medicine')
-await click(staff, 'Add medicine')
-await waitText(staff, 'Batches on the shelf')
-let med = await api(staff, 'medicine', { code: MED })
+await click(stock, 'Medicines / consumables', 'a')
+await waitText(stock, 'products on your list')
+await shot(stock, '02-medicines')
+await click(stock, 'New medicine')
+await fill(stock, 'Medicine name', MED, 'dialog')
+await choose(stock, 'Category', 'Antibiotic', 'dialog')
+await choose(stock, 'Dosage form', 'Injection', 'dialog')
+await fill(stock, 'Strength', '1g', 'dialog')
+await choose(stock, 'Counted in', 'Vial', 'dialog')
+await fill(stock, 'Minimum stock', '10', 'dialog')
+await fill(stock, 'Storage location', 'Fridge 1', 'dialog')
+await fill(stock, 'Quantity received', '50', 'dialog')
+await fill(stock, 'Price per unit', '1500', 'dialog')
+await fill(stock, 'Expiry date', '2029-05-31', 'dialog')
+await shot(stock, '03-add-medicine')
+await click(stock, 'Add medicine')
+await waitText(stock, 'Batches on the shelf')
+let med = await api(stock, 'medicine', { code: MED })
 await check('new medicine created with 50 in stock', med.stock === 50 && med.batches.length === 1 && med.unit === 'Vial')
 
 // add stock with an earlier expiry, from the medicine page (the medicine must come pre-selected)
-await click(staff, 'Add stock', 'main//button')
+await click(stock, 'Add stock', 'main//button')
 await sleep(1200)
-const preset = await staff.evaluate(() => [...document.querySelectorAll('[role="dialog"] [role="combobox"]')].map((e) => e.value || e.textContent).join(' | '))
+const preset = await stock.evaluate(() => [...document.querySelectorAll('[role="dialog"] [role="combobox"]')].map((e) => e.value || e.textContent).join(' | '))
 await check('add stock from a medicine page pre-selects it', (preset || '').includes('E2E Ceftriaxone'), preset)
-await fill(staff, 'Quantity received', '30', 'dialog')
-await fill(staff, 'Expiry date', '2028-02-29', 'dialog')
-await fill(staff, 'Lot / batch number', `LOT-${MED.slice(-4)}`, 'dialog')
-const dialogs = await staff.$$('[role="dialog"] button')
-await click(staff, 'Add stock', '*[@role="dialog"]//button')
+await fill(stock, 'Quantity received', '30', 'dialog')
+await fill(stock, 'Expiry date', '2028-02-29', 'dialog')
+await fill(stock, 'Lot / batch number', `LOT-${MED.slice(-4)}`, 'dialog')
+const dialogs = await stock.$$('[role="dialog"] button')
+await click(stock, 'Add stock', '*[@role="dialog"]//button')
 await sleep(1500)
-med = await api(staff, 'medicine', { code: MED })
+med = await api(stock, 'medicine', { code: MED })
 await check('add stock: 80 in two batches, lot number kept', med.stock === 80 && med.batches.some((b) => b.batch === `LOT-${MED.slice(-4)}`))
-await shot(staff, '04-medicine-detail')
+await shot(stock, '04-medicine-detail')
 
-// give out 35: the 2028 lot (30) must be used first, then 5 from the 2029 lot
-await click(staff, 'Give out stock', 'a')
-await waitText(staff, 'Record stock out')
-await pickMedicine(staff, MED)
-await fill(staff, 'Quantity', '35')
-await click(staff, 'Other authorized adjustment', 'button')
-await fill(staff, 'Note', 'Jean Test')
-await shot(staff, '05-give-out')
-await click(staff, 'Record stock out')
-await sleep(1500)
-med = await api(staff, 'medicine', { code: MED })
-await check('give out uses the earliest expiry first (80 - 35 = 45, 2028 lot emptied)',
-  med.stock === 45 && med.batches.length === 1 && med.batches[0].expiry_date === '2029-05-31')
-await check('stock out shows patient and real user in history',
-  med.movements.some((m) => m.direction === 'out' && m.recipient === 'Jean Test' && m.by === 'Grace Mbarga'))
+// ask to give out 35: nothing leaves the shelf until a clinic administrator approves
+await click(stock, 'Give out stock', 'a')
+await waitText(stock, 'Ask to give out')
+await pickMedicine(stock, MED)
+await fill(stock, 'Quantity', '35')
+await click(stock, 'Other authorized adjustment', 'button')
+await fill(stock, 'Note', 'Jean Test')
+await shot(stock, '05-give-out')
+await click(stock, 'Ask to give out')
+await waitText(stock, 'Waiting for approval')
+med = await api(stock, 'medicine', { code: MED })
+await check('asking to give out moves no stock (still 80)', med.stock === 80 && med.batches.length === 2)
+
+// the clinic administrator approves: the 2028 lot (30) must be used first, then 5 from the 2029 lot
+const admin = await newPage()
+current = admin
+await login(admin, 'admin')
+async function approveStockOut(qty, left) {
+  current = admin
+  await admin.goto(`${SITE}/sky-healthcare/requests?type=out&status=pending`, { waitUntil: 'networkidle0' })
+  await waitText(admin, MED)
+  const asked = (await api(admin, 'issues')).find((r) => r.state === 'pending' && r.items.some((i) => i.medicine === MED && i.qty === qty))
+  await (await admin.waitForSelector(`::-p-xpath(//li[@data-request=${JSON.stringify(asked.name)}]//button[normalize-space(.)="Approve"])`)).click()
+  await click(admin, 'Approve', '*[@role="dialog"]//button')
+  await admin.waitForFunction(() => document.body.innerText.includes('The stock has gone down'), { timeout: 10000 })
+  med = await api(admin, 'medicine', { code: MED })
+  await check(`the clinic admin approves ${qty}: ${left} left`, med.stock === left, `stock ${med.stock}`)
+}
+await approveStockOut(35, 45)
+await shot(admin, '05-stock-out-approved')
+await check('the approval used the earliest expiry first (2028 lot emptied)', med.batches.length === 1 && med.batches[0].expiry_date === '2029-05-31')
+const names = { stock: (await api(stock, 'boot')).user.full_name, admin: (await api(admin, 'boot')).user.full_name }
+await check('the history names who asked and who approved',
+  med.movements.some((m) => m.direction === 'out' && m.recipient === 'Jean Test' && m.requested_by === names.stock && m.by === names.admin))
+current = stock
+await stock.goto(`${SITE}/sky-healthcare/give-out`, { waitUntil: 'networkidle0' })
 
 // cannot give out more than valid stock
-await pickMedicine(staff, MED)
-await fill(staff, 'Quantity', '999')
-await click(staff, 'Record stock out')
-await waitText(staff, 'Not enough valid stock')
-await check('giving out more than available is refused', true)
+await pickMedicine(stock, MED)
+await fill(stock, 'Quantity', '999')
+await click(stock, 'Ask to give out')
+await waitText(stock, 'Not enough valid stock')
+await check('asking for more than available is refused', true)
 
 // request stock
-await click(staff, 'Medical requests', 'a')
-await click(staff, 'New request')
-await chooseMedicine(staff, await staff.waitForSelector('[role="dialog"] tbody td:nth-of-type(3) input:not([disabled])'), MED)
-await staff.$eval('[role="dialog"] tbody input[type=number]', (el) => {
+await click(stock, 'Medical requests', 'a')
+await click(stock, 'New request')
+await chooseMedicine(stock, await stock.waitForSelector('[role="dialog"] tbody td:nth-of-type(3) input:not([disabled])'), MED)
+await stock.$eval('[role="dialog"] tbody input[type=number]', (el) => {
   el.value = '100'
   el.dispatchEvent(new Event('input', { bubbles: true }))
 })
-await click(staff, 'Urgent', '*[@role="dialog"]//button')
-await fill(staff, 'Reason', 'Running low before the vaccination campaign', 'dialog')
-await click(staff, 'Send request')
-await waitText(staff, 'Waiting for approval')
-await shot(staff, '06-requests')
-await check('staff request appears as waiting for approval', true)
-await check('staff has no Staff menu', !(await staff.evaluate(() => [...document.querySelectorAll('aside a')].some((a) => a.textContent.includes('Staff')))))
-await staff.goto(`${SITE}/sky-healthcare/staff`, { waitUntil: 'networkidle0' })
-await check('staff is redirected away from /sky-healthcare/staff', !staff.url().endsWith('/staff'))
-const desk = await staff.goto(`${SITE}/desk`, { waitUntil: 'networkidle0' })
-await check('staff cannot open the ERPNext desk', !(await staff.evaluate(() => !!document.querySelector('.desk-sidebar, #page-desktop, .layout-main-section'))), staff.url())
+await click(stock, 'Urgent', '*[@role="dialog"]//button')
+await fill(stock, 'Reason', 'Running low before the vaccination campaign', 'dialog')
+await click(stock, 'Send request')
+await waitText(stock, 'Waiting for approval')
+await shot(stock, '06-requests')
+await check('the request appears as waiting for approval', true)
+await check('a center user has no Staff menu', !(await stock.evaluate(() => [...document.querySelectorAll('aside a')].some((a) => a.textContent.includes('Staff')))))
+await stock.goto(`${SITE}/sky-healthcare/staff`, { waitUntil: 'networkidle0' })
+await check('a center user is redirected away from /sky-healthcare/staff', !stock.url().endsWith('/staff'))
+const desk = await stock.goto(`${SITE}/desk`, { waitUntil: 'networkidle0' })
+await check('a center user cannot open the ERPNext desk', !(await stock.evaluate(() => !!document.querySelector('.desk-sidebar, #page-desktop, .layout-main-section'))), stock.url())
 
 // reports
-await staff.goto(`${SITE}/sky-healthcare/reports`, { waitUntil: 'networkidle0' })
-await waitText(staff, 'rows')
-await shot(staff, '07-reports')
-await check('movements report lists the new medicine', (await text(staff)).includes(MED))
+await stock.goto(`${SITE}/sky-healthcare/reports`, { waitUntil: 'networkidle0' })
+await waitText(stock, 'rows')
+await shot(stock, '07-reports')
+await check('movements report lists the new medicine', (await text(stock)).includes(MED))
 
 // ---- offline ----------------------------------------------------------------------------
 // the changes waiting to be sent are kept in IndexedDB
@@ -247,31 +269,31 @@ const waitingCount = (page) =>
         }
       }),
   )
-await staff.goto(`${SITE}/sky-healthcare/give-out`, { waitUntil: 'networkidle0' })
+await stock.goto(`${SITE}/sky-healthcare/give-out`, { waitUntil: 'networkidle0' })
 await sleep(1500)
-await staff.setOfflineMode(true)
-await staff.reload({ waitUntil: 'domcontentloaded' })
-await waitText(staff, 'Record stock out', 15000)
+await stock.setOfflineMode(true)
+await stock.reload({ waitUntil: 'domcontentloaded' })
+await waitText(stock, 'Ask to give out', 15000)
 await check('app opens with no connection (served by the service worker)', true)
-await staff.waitForFunction(() => document.body.innerText.includes("You're offline"), { timeout: 10000 })
+await stock.waitForFunction(() => document.body.innerText.includes("You're offline"), { timeout: 10000 })
 await check('offline banner is shown', true)
-await pickMedicine(staff, MED)
-await fill(staff, 'Quantity', '5')
-await click(staff, 'Record stock out')
+await sleep(1000) // the form is drawn again when the connection goes
+await pickMedicine(stock, MED)
+await fill(stock, 'Quantity', '5')
+await click(stock, 'Ask to give out')
 await sleep(800)
-const queued = await waitingCount(staff)
-await check('stock out made offline is kept on the device', queued === 1)
-await shot(staff, '08-offline')
-await staff.setOfflineMode(false)
-await staff.evaluate(() => window.dispatchEvent(new Event('online')))
-for (let i = 0; i < 30 && (await waitingCount(staff)); i++) await sleep(500)
-med = await api(staff, 'medicine', { code: MED })
-await check('offline stock out is sent when back online (45 - 5 = 40), exactly once', med.stock === 40)
+const queued = await waitingCount(stock)
+await check('a stock out asked for offline is kept on the device', queued === 1)
+await shot(stock, '08-offline')
+await stock.setOfflineMode(false)
+await stock.evaluate(() => window.dispatchEvent(new Event('online')))
+for (let i = 0; i < 30 && (await waitingCount(stock)); i++) await sleep(500)
+const sent = (await api(stock, 'issues')).filter((r) => r.state === 'pending' && r.items.some((i) => i.medicine === MED && i.qty === 5))
+await check('it is sent when back online, exactly once, and waits for approval', sent.length === 1)
+await approveStockOut(5, 40)
 
 // ---- admin ------------------------------------------------------------------------------
-const admin = await newPage()
 current = admin
-await login(admin, A_USER, A_PW)
 await admin.goto(`${SITE}/sky-healthcare/requests?status=pending`, { waitUntil: 'networkidle0' })
 await waitText(admin, MED)
 const card = await admin.waitForSelector(`::-p-xpath(//li[.//text()[normalize-space(.)=${JSON.stringify(MED)}]]//button[normalize-space(.)="Approve"])`)
@@ -286,30 +308,43 @@ await admin.goto(`${SITE}/sky-healthcare/admin`, { waitUntil: 'networkidle0' })
 await waitText(admin, 'Good')
 await check('a center manager cannot open the admin space', !new URL(admin.url()).pathname.startsWith('/sky-healthcare/admin'))
 
+// ---- doctor and nurse ---------------------------------------------------------------------
+for (const role of ['doctor', 'nurse']) {
+  const page = await newPage()
+  current = page
+  await login(page, role)
+  const menu = await page.evaluate(() => [...document.querySelectorAll('aside a')].map((a) => a.textContent.trim()).join(' | '))
+  await check(`the ${role} has the patients and no stock out in the menu`, menu.includes('Patients') && !menu.includes('Give out stock'), menu)
+  await page.goto(`${SITE}/sky-healthcare/give-out`, { waitUntil: 'networkidle0' })
+  await check(`the ${role} cannot open the stock out page by its address`, !page.url().endsWith('/give-out'), page.url())
+}
+await stock.goto(`${SITE}/sky-healthcare/patients`, { waitUntil: 'networkidle0' })
+await check('the stock manager cannot open the patients', !new URL(stock.url()).pathname.endsWith('/patients'), stock.url())
+
 // ---- network administrator ---------------------------------------------------------------
-if (N_USER) {
+if (accounts.network) {
   const network = await newPage()
   current = network
-  await login(network, N_USER, N_PW, 'Health centers')
+  await login(network, 'network', 'Health centers')
   await shot(network, '09-network-centers')
   await check('the network admin lands on the health centers', new URL(network.url()).pathname === '/sky-healthcare/admin')
   await network.goto(`${SITE}/sky-healthcare/medicines`, { waitUntil: 'networkidle0' })
   await waitText(network, 'Health centers')
   await check('the network admin cannot open a center page', new URL(network.url()).pathname === '/sky-healthcare/admin')
   await network.goto(`${SITE}/sky-healthcare/admin/staff`, { waitUntil: 'networkidle0' })
-  await waitText(network, 'Grace Mbarga')
+  await waitText(network, names.stock)
   await shot(network, '09-network-staff')
   await check('the network admin sees the staff of the centers', true)
   await network.goto(`${SITE}/sky-healthcare/admin/patients`, { waitUntil: 'networkidle0' })
   await waitText(network, 'Registered')
   await shot(network, '09-network-patients')
   await check('the network admin sees the patients by center', true)
-} else console.log('SKIP network admin (pass <network-email> <network-pw> after the screenshot dir)')
+} else console.log('SKIP network admin (add its account to the accounts file)')
 
 // ---- mobile + French --------------------------------------------------------------------
 const mobile = await newPage(390, 844)
 current = mobile
-await login(mobile, S_USER, S_PW)
+await login(mobile, 'stock')
 await shot(mobile, '10-mobile-dashboard')
 await mobile.evaluate(() => localStorage.setItem('sky_healthcare.lang', 'fr'))
 await mobile.goto(`${SITE}/sky-healthcare/medicines`, { waitUntil: 'networkidle0' })

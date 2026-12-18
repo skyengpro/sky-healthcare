@@ -1,18 +1,22 @@
 // Offline edge cases found in review: two tabs, discard while sending, dependent changes, a failing device,
 // gateway errors, who is signed in, logging out offline, and stock shown for a finished treatment.
-//   node tests/offline_review_e2e.mjs <site-url> <staff-email> <staff-pw> [<other-staff-email> <other-staff-pw>]
-// The staff user's language must be English. Needs puppeteer-core and Chrome (CHROME=/path to override).
-// The second staff user is only needed for the "session switch" case (skipped without it).
-import { start, sleep, text, clickText, fillLabel, serverClient } from './offline_helpers.mjs'
+//   node tests/offline_review_e2e.mjs <site-url> <accounts.json>
+// Uses the all_round account (doctor, nurse and stock manager at once) and the nurse account of the same center, for the
+// "session switch" case. Run offline_e2e.mjs first: its patients are used here. The language of both must be English.
+// Needs puppeteer-core and Chrome (CHROME=/path to override).
+import { accounts, prepare, start, sleep, text, clickText, fillLabel, serverClient } from './offline_helpers.mjs'
 
-const [SITE, S_USER, S_PW, OTHER_USER, OTHER_PW] = process.argv.slice(2)
+const SITE = process.argv[2]
+const { email: S_USER, password: S_PW } = accounts.all_round
+const { email: OTHER_USER, password: OTHER_PW } = accounts.nurse
 let fails = 0
 const check = (label, ok, extra = '') => {
   console.log(ok ? 'PASS' : 'FAIL', label, extra)
   if (!ok) fails++
 }
-const { b, p } = await start()
 const server = await serverClient(SITE, S_USER, S_PW)
+await prepare(server)
+const { b, p } = await start()
 const rand = () => Math.random().toString(36).slice(2, 6)
 const flat = async (page = p) => (await text(page)).replace(/\n+/g, ' ')
 const H = (m) => 'sky_healthcare.health.' + m
@@ -236,7 +240,7 @@ await openApp(P)
 }
 
 // ===================================================================== 8b. someone else signs in from another tab: this tab's changes are not sent under their account
-if (OTHER_USER) {
+{
   const N = 'Switch' + rand()
   await P.setOfflineMode(true); await sleep(1500)
   await newPatient(P, N)
@@ -256,7 +260,7 @@ if (OTHER_USER) {
   await reload(P)
   await waitFor(async () => (await patientsLike(N)).length === 1, 20)
   check('session switch: once signed in again, it is sent once', (await patientsLike(N)).length === 1)
-} else console.log('SKIP session switch (pass a second staff user: <other-email> <other-pw>)')
+}
 
 // ===================================================================== 8c. work done two days earlier is dated that day, not the day it syncs
 {
@@ -277,7 +281,7 @@ if (OTHER_USER) {
   await back.goto(SITE + '/sky-healthcare/patients/' + encodeURIComponent(patient.name), { waitUntil: 'networkidle0' })
   await back.waitForFunction(() => document.body.innerText.includes('New consultation'), { timeout: 20000 })
   await back.goto(SITE + '/sky-healthcare/give-out', { waitUntil: 'networkidle0' }) // keep the lists, with the new medicine, on the device
-  await back.waitForFunction(() => document.body.innerText.includes('Record stock out'), { timeout: 20000 })
+  await back.waitForFunction(() => document.body.innerText.includes('Ask to give out'), { timeout: 20000 })
   await sleep(2500)
   await back.setOfflineMode(true); await sleep(1500)
   await back.goto(SITE + '/sky-healthcare/patients/' + encodeURIComponent(patient.name), { waitUntil: 'domcontentloaded' }).catch(() => {})
@@ -287,7 +291,7 @@ if (OTHER_USER) {
   await fillLabel(back, 'What the doctor observed', 'Clock test two days ago', 'textarea')
   await clickText(back, 'Finish consultation'); await sleep(1500)
   await back.goto(SITE + '/sky-healthcare/give-out', { waitUntil: 'domcontentloaded' }).catch(() => {})
-  await back.waitForFunction(() => document.body.innerText.includes('Record stock out'), { timeout: 20000 })
+  await back.waitForFunction(() => document.body.innerText.includes('Ask to give out'), { timeout: 20000 })
   await sleep(800)
   await fillLabel(back, 'Medicine', med.name.slice(0, 12))
   const opt = await back.waitForSelector(`::-p-xpath(//*[@role="option"][.//text()[normalize-space(.)=${JSON.stringify(med.name)}]])`, { visible: true, timeout: 8000 })
@@ -295,14 +299,14 @@ if (OTHER_USER) {
   await fillLabel(back, 'Quantity', '1')
   await clickText(back, 'Other authorized adjustment', 'button').catch(() => {})
   await fillLabel(back, 'Note', 'clock test').catch(() => {})
-  await clickText(back, 'Record stock out'); await sleep(1500)
+  await clickText(back, 'Ask to give out'); await sleep(1500)
   await back.setOfflineMode(false)
   const sent = await waitFor(async () => (await outbox(back)).length === 0, 40)
   const file = await server.read(H('patient'), '?name=' + encodeURIComponent(patient.name))
   const c = (file.consultations || []).find((x) => x.encounter_comment === 'Clock test two days ago')
   check('clock: the consultation is recorded on that day on the server', sent && c?.encounter_date === twoDaysAgo, `${c?.encounter_date} vs ${twoDaysAgo}, sent=${sent} left=${JSON.stringify((await outbox(back)).map((x) => [x.method.split('.').pop(), x.status, x.error]))}`)
-  const mv = (await server.read('movements', '?kind=out&limit=300')).find((m) => m.recipient === 'clock test')
-  check('clock: the stock movement is dated that day on the server', mv && String(mv.date) === twoDaysAgo, String(mv?.date))
+  const asked = (await server.read('issues')).find((r) => r.recipient === 'clock test' && r.items.some((i) => i.medicine_name === med.name))
+  check('clock: the stock out request is dated that day on the server', asked && String(asked.date) === twoDaysAgo, String(asked?.date))
   await back.close()
 }
 

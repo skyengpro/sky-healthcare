@@ -781,7 +781,7 @@ def complete_procedure(name: str, date: str | None = None):
 @frappe.whitelist(methods=["POST"])
 @_writes("treatment.record")
 def cancel_procedure(name: str, reason: str | None = None):
-	"""Cancel a procedure (clinic staff and administrators).
+	"""Cancel a procedure (doctors and nurses).
 
 	A planned one is simply cancelled. A completed one needs a reason: its stock movement is cancelled
 	too, so the medicines go back into the same batches. The original movement stays in the history,

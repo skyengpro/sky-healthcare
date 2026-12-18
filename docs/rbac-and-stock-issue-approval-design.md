@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1 to 7 are built. Phases 6 and 7 must be deployed together. Phase 8 has the server tests of the built phases |
+| Status | Phases 1 to 7 are built. Phases 6 and 7 must be deployed together. In Phase 8 the tests and documents are done; the rollout on each site remains |
 | Date | 2026-12-18 |
 | Branch | `docs/rbac-stock-approval-design`, from `upstream/develop` (`c098f39`) |
 | Builds on | `feat/multi-center` (health centers, network admin space, staff transfers), which must be merged first |
@@ -390,16 +390,17 @@ Tests:
 |---|---|
 | `test_rbac_matrix.py` (server) | For each role alone, each endpoint answers as in section 3 |
 | `test_rbac_coverage.py` (server) | Every whitelisted function of the app declares a capability |
-| `test_patient_masking.py` (server) | No patient name in any stock answer for a stock-only user |
+| `test_rbac_patient_data.py` (server) | No patient name in any stock answer for a stock-only user |
 | `test_stock_issue.py` (server) | Request, approval, self-approval refused, double approval, shortage at approval, expired-only batches, cancel |
-| `test_transfer_roles.py` (server) | Clinic Admin role must be confirmed on transfer; a queued change from the old center is refused |
-| `tests/api_smoke.py`, `tests/e2e.mjs` | Updated for the new roles. They need one user per role instead of "staff" and "admin" |
+| `test_transfer_roles.py` (server) | Clinic Admin role must be confirmed on transfer |
+| `test_center_header.py` (server) | A queued change from the old center is refused |
+| `tests/*_smoke.py`, `tests/*_e2e.mjs`, `tests/e2e.mjs` | The same rules over HTTP and in the browser, with one account per role read from a file (`tests/accounts.example.json`) instead of "staff" and "admin" |
 
 Documents: update the README (roles, Give out), `default_install_configuration.md` (roles table, migration), `offline.md` (what needs a connection, the issue overlay) and `HCIM-Requirements.md` section 4 (the two old roles).
 
 Rollout on each site:
 
-1. Before deploy, the network admin lists the Clinic Admins who also treat patients (D1). They get Doctor or Nurse right after deploy.
+1. Before deploy, the network admin lists the Clinic Admins who also treat patients (D1) and the people who write consultations. They get Doctor or Nurse right after deploy: the migration makes no one a doctor.
 2. Deploy and migrate. Phase 1 and Phase 2 patches run in order. `Clinic Staff` users become Nurse and Stock Manager.
 3. The network admin reviews each person's roles on the staff screen.
 4. Devices: each person opens the app online once, so `boot` clears data they may no longer keep.

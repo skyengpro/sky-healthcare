@@ -33,6 +33,7 @@ class TestStockScreensHidePatients(RoleCase):
 			"medicines": run_as(user, api.medicines),
 			"expiring": run_as(user, api.expiring, days=3650),
 			"requests": run_as(user, api.requests),
+			"stock out requests": run_as(user, api.issues),
 			"notifications": run_as(user, api.notifications),
 			"treatment types": run_as(user, health.procedure_templates),
 		}
