@@ -27,6 +27,12 @@ The work is split into nine phases (0 to 8). Each phase has its own analysis, th
 | D6 | What happens to today's `Clinic Staff` users? | They get Nurse and Stock Manager automatically on deploy. The network admin then reviews them |
 | D7 | Who edits the shared medicine catalogue? | Stock Manager or Clinic Admin of any center adds and edits; only a Clinic Admin deletes. Treatment types: Doctor and Clinic Admin |
 | D8 | Staff transfers | A person can be moved from one center to another by the network admin (built on `feat/multi-center`). The design must hold across a transfer |
+| D9 | Q1: do nurses record treatments, admit and discharge? | Yes |
+| D10 | Q2: a center with one Clinic Admin | A Clinic Admin never records stock: no deliveries, no give-out, no issue requests. A Clinic Admin decides the medical requests of others. A medical request made by a Clinic Admin is decided by a Doctor or a Stock Manager of the center. Nobody decides their own request |
+| D11 | Q3: which patients does a doctor see and edit? | Every patient of the center. Each patient has an assigned doctor, and only that doctor edits the patient. The Clinic Admin or the assigned doctor changes the assignment. Any doctor of the center may write a consultation |
+| D12 | Q4: System Manager and patient files | Only in the Desk. In the app a System Manager has no center capability |
+| D13 | Q5: issues that need no approval | None. Every give-out waits for approval |
+| D14 | Q6: what is personal information | Name, date of birth, phone, address, allergies, medical history, and every clinical record |
 
 ## 1. What the system does today
 
@@ -107,24 +113,26 @@ This is the target of Phases 1 to 3. A capability is one thing a person may do. 
 |---|:-:|:-:|:-:|:-:|:-:|
 | `patient.read`: list, file, consultations, treatments, vitals, stays, names in stock history | ✓ | ✓ | | | |
 | `patient.create` | ✓ | ✓ | | | |
-| `patient.edit`: identity, phone, allergies, medical history | ✓ | | | | |
+| `patient.edit`: identity, phone, allergies, medical history, assigned doctor only (D11) | ✓ | | | | |
+| `patient.assign`: change the assigned doctor (a doctor only for their own patients) | ✓ | | | ✓ | |
 | `consultation.write`: diagnosis, prescription, treatments asked | ✓ | | | | |
 | `vitals.write` | ✓ | ✓ | | | |
 | `treatment.record`: record, finish, cancel (moves stock) | ✓ | ✓ | | | |
 | `stay.manage`: admit, discharge | ✓ | ✓ | | | |
 | `care.counts`: totals without names on the dashboard | ✓ | ✓ | | ✓ | |
 | `stock.read`: medicines, batches, quantities, movements without patient names | ✓ | ✓ | ✓ | ✓ | |
-| `stock.receive` | | | ✓ | ✓ | |
+| `stock.receive` (D10) | | | ✓ | | |
 | `catalogue.edit`: add and edit medicines and categories (all centers) | | | ✓ | ✓ | |
 | `catalogue.delete` | | | | ✓ | |
 | `treatment_type.edit` (all centers) | ✓ | | | ✓ | |
-| `issue.request`: ask to give out stock | | | ✓ | ✓ | |
+| `issue.request`: ask to give out stock (D10) | | | ✓ | | |
 | `issue.approve`: approve or reject, never one's own (D3) | | | | ✓ | |
 | `purchase.request`: ask for medicines to be ordered | ✓ | ✓ | ✓ | ✓ | |
-| `purchase.decide` | | | | ✓ | |
+| `purchase.decide`: never one's own (D10) | | | | ✓ | |
+| `purchase.decide_admin_request`: a request made by a Clinic Admin | ✓ | | ✓ | | |
 | `network.*`: centers, wards, beds, staff and their roles (D4) | | | | | ✓ |
 
-Rows marked for confirmation in the open questions: `consultation.write`, `stay.manage`, and `treatment.record` for nurses. The requirement only fixes patient reading and editing; these rows follow from it, the way a clinic usually divides the work.
+The table is written in code in `sky_healthcare/rbac.py`, and `tests/test_rbac.py` checks it against the decisions above.
 
 ## Phase 0. Preconditions
 
@@ -175,7 +183,7 @@ CAPABILITIES = {
 
 with `can(cap)` (reads `api._roles()`) and `require(cap)` (raises `frappe.PermissionError`). Keeping the table as data, not as `if` statements spread through the code, gives one place to read during a review and one place to test.
 
-`System Manager` keeps today's meaning: it passes every center check. Whether it should also pass patient checks is open question Q4.
+`System Manager` holds no center capability in the app (D12). It keeps the admin space (`network.manage`) and the Desk.
 
 ### Migration (D6)
 
@@ -326,7 +334,7 @@ Where it touches the existing code:
 
 ### Who approves in a center with one administrator
 
-Under D3 a single Clinic Admin cannot approve their own issue. Their requests wait until a second Clinic Admin exists in that center. See open question Q2.
+A Clinic Admin never asks for an issue (D10), so the question of approving one's own issue does not arise for a center with one administrator.
 
 Done when: an issue request changes no stock; an approval by another Clinic Admin moves exactly the approved quantity from batches chosen at approval; a self-approval, a second approval and an approval beyond the stock are all refused; two simultaneous approvals produce one Stock Entry.
 
@@ -382,7 +390,7 @@ Phases 1 to 5 can ship as one release (RBAC). Phases 6 and 7 can ship as a secon
 
 ## Open questions
 
-Each question has a default. The design above uses the default unless the answer changes it.
+All six were answered on 2026-12-18: see D9 to D14. The table below keeps the questions as asked.
 
 | # | Question | Default |
 |---|---|---|

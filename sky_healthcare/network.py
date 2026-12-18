@@ -10,11 +10,13 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from sky_healthcare import centers, health, wards
+from sky_healthcare import centers, health, rbac, wards
 from sky_healthcare.api import APP_ROLES, _owner, _require_network_admin, _roles, _writes
 
 # Roles the network admin may give to center staff. New staff roles (doctor, nurse, stock) go here.
 ASSIGNABLE_ROLES = APP_ROLES
+# Every role of this app. Holding one of them is not "other access" in the system.
+OWN_ROLES = frozenset({*APP_ROLES, *rbac.CENTER_ROLES})
 
 # ------------------------------------------------------------------ centers
 
@@ -213,7 +215,7 @@ def save_staff(
 		current = {r.role for r in user.roles}
 		if centers.NETWORK_ADMIN in current:
 			frappe.throw(_("A network administrator cannot also work in a center."))
-		if (current - set(APP_ROLES)) and "System Manager" not in _roles():
+		if (current - OWN_ROLES) and "System Manager" not in _roles():
 			frappe.throw(
 				_("This user has other access in the system and can only be changed by the system manager.")
 			)

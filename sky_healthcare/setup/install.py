@@ -1,7 +1,15 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-ROLES = ["Clinic Staff", "Clinic Admin", "Health Network Admin"]
+# Clinic Staff is the role before RBAC: its users also get Nurse and Stock Manager (patch give_clinic_staff_new_roles).
+ROLES = [
+	"Clinic Staff",
+	"Clinic Admin",
+	"Clinic Doctor",
+	"Clinic Nurse",
+	"Clinic Stock Manager",
+	"Health Network Admin",
+]
 DEFAULT_ADMIN = {"email": "clinic.admin@gmail.com", "password": "clinicadmin123"}
 # Site-wide. Re-applied at each migration; docs/default_install_configuration.md explains each one.
 STOCK_SETTINGS = {

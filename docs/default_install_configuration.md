@@ -15,6 +15,11 @@ Everything here is stored in the site's own database. Configuring, or later chan
 | `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports of their own center |
 | `Clinic Admin` | Same, and approves or rejects the requests of their center and deletes categories |
 | `Health Network Admin` | The admin space only: health centers, their wards and beds, and the people who work in them. No patients, stock or requests |
+| `Clinic Doctor` | Being introduced (role-based access). Patients and their care; the only role that edits a patient |
+| `Clinic Nurse` | Being introduced. Patients and their care; registers patients but does not edit them |
+| `Clinic Stock Manager` | Being introduced. Medicines and stock, no patient data |
+
+The last three roles come from the role-based access work in [rbac-and-stock-issue-approval-design.md](rbac-and-stock-issue-approval-design.md). Until it is complete the app still checks `Clinic Staff` and `Clinic Admin` only. At the update that adds them, every `Clinic Staff` user also gets `Clinic Nurse` and `Clinic Stock Manager`, so their access stays the same.
 
 None of these roles has Desk access or permissions on documents. A network administrator cannot also hold a center role. Network administrators are created by a System Manager in the Desk (role `Health Network Admin`), or with `"role": "network"` in the site setup file. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
 
