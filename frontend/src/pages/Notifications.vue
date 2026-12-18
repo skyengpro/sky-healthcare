@@ -84,7 +84,7 @@ const groups = computed(() => {
         action: { label: t('Record as expired'), variant: 'danger', to: { path: '/give-out', query: { medicine: b.medicine, reason: 'Expired stock' } } } })) })
   if (d.value.low.length)
     out.push({ key: 'low', icon: 'lucide-trending-down', tone: 'bg-warn-soft text-warn', to: '/medicines?status=low',
-      title: t('{0} medicine(s) low or out of stock', d.value.low.length),
+      title: t('{0} product(s) low or out of stock', d.value.low.length),
       rows: d.value.low.slice(0, 5).map((m) => ({ key: m.code, name: m.name, to: med(m.code),
         sub: t('{0} in stock, minimum {1}', num(m.stock), num(m.minimum)),
         action: { label: t('Request'), icon: 'lucide-clipboard-list', click: () => openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1)) } })) })

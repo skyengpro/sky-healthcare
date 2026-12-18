@@ -19,7 +19,7 @@
     </div>
     <template v-else>
       <div class="grid gap-3 md:gap-4" :class="data.care ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-3'">
-        <StatCard :label="t('Medicines')" :value="num(c.medicines)" icon="lucide-pill" to="/medicines" :hint="t('{0} units in total', num(c.units))" />
+        <StatCard :label="t('Medicines / consumables')" :value="num(c.medicines)" icon="lucide-pill" to="/medicines" :hint="t('{0} units in total', num(c.units))" />
         <StatCard :label="t('To restock')" :value="num(c.low)" icon="lucide-trending-down" to="/medicines?status=low"
           :tone="c.low ? 'red' : 'green'" :hint-tone="c.low ? 'red' : null" :hint="c.low ? t('need restocking') : t('All stocked')" />
         <StatCard :label="t('Expiring soon')" :value="num(c.expiring + c.expired)" icon="lucide-calendar-clock" to="/medicines?status=expiring"
@@ -151,7 +151,7 @@ const greeting = computed(() => {
 // one plain sentence about today, so the dashboard starts with what matters
 const summary = computed(() => {
   const parts = []
-  if (c.value.low) parts.push(t('{0} medicine(s) to restock', c.value.low))
+  if (c.value.low) parts.push(t('{0} product(s) to restock', c.value.low))
   if (c.value.expired) parts.push(t('{0} with expired stock', c.value.expired))
   else if (c.value.expiring) parts.push(t('{0} expiring soon', c.value.expiring))
   if (session.isAdmin && c.value.pending) parts.push(t('{0} request(s) to approve', c.value.pending))

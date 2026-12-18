@@ -38,7 +38,7 @@ function medicineRow(i, code) {
   const d = i.data
   return withStatus({
     code, name: d.name, category: d.category, form: d.form || '', strength: d.strength || '', location: d.location || '',
-    unit: d.unit, description: '', stock: num(d.qty), minimum: num(d.minimum), nearest_expiry: d.expiry || null,
+    kind: d.kind || 'medicine', needs_expiry: d.kind !== 'consumable', unit: d.unit, description: '', stock: num(d.qty), minimum: num(d.minimum), nearest_expiry: d.expiry || null,
     expired_qty: 0, expiring_qty: 0, has_expired: false, is_expiring: false, pending: true,
   })
 }
@@ -253,10 +253,14 @@ export function overlay(method, params, data, outbox) {
       return { ...data, counts: { ...data.counts, units: Math.max(0, num(data.counts.units) + units), medicines: num(data.counts.medicines) + fresh, pending: num(data.counts.pending) + asks }, pending_changes: items.length }
     }
     case 'boot': {
-      const made = items.filter((i) => short(i.method) === 'add_category').map((i) => i.data.name)
+      const made = items.filter((i) => short(i.method) === 'add_category')
       if (!data?.options || !made.length) return data
-      const categories = [...new Set([...(data.options.categories || []), ...made])].sort((a, b) => a.localeCompare(b))
-      return { ...data, options: { ...data.options, categories } }
+      const options = { ...data.options }
+      for (const i of made) {
+        const key = i.data.kind === 'consumable' ? 'consumable_categories' : 'categories'
+        options[key] = [...new Set([...(options[key] || []), i.data.name])].sort((a, b) => a.localeCompare(b))
+      }
+      return { ...data, options }
     }
     case 'procedure_templates': {
       if (!Array.isArray(data)) return data

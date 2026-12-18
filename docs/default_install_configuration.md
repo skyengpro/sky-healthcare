@@ -87,6 +87,19 @@ The dashboard of the center lists who is in hospital with their ward and bed, th
 
 The number of days is counted in calendar days from the admission date to the discharge date (or today), with one day at least. Admission and discharge need a connection.
 
+## Medicines and consumables
+
+Both are ERPNext Items in the medical store, and the category (item group) tells them apart: a group under `Medicine`, or a group under `Medical Consumable`. ERPNext's own `Consumable` group is not used, because it cannot hold categories.
+
+| | Medicine | Consumable |
+|---|---|---|
+| Batch per delivery | Yes | Yes |
+| Expiry date | Required | Optional. Batches with a date are given out first |
+| Treatments, treatment types, medical requests, stock out, reports | Yes | Yes |
+| Prescription, and Medication in Frappe Health | Yes | No |
+
+An item keeps its kind: it can change category only within it.
+
 ## Custom fields
 
 The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patient Encounter, Vital Signs, Clinical Procedure, Clinical Procedure Template, Medication Request, Service Request, Inpatient Record and Healthcare Service Unit. They are defined in `sky_healthcare/setup/install.py`.
@@ -107,7 +120,7 @@ The password is the same on every site and ignores the site's password policy. C
 
 Local changes to these are kept.
 
-- Item groups under `Medicine`, the `Clinical Procedures` item group and the units of measure
+- Item groups under `Medicine` and `Medical Consumable`, the `Clinical Procedures` item group and the units of measure
 - The `Medical Store` warehouse, on first install only, and the store of each new center
 - The medical stock account, when the chart has no stock account (see [Stock accounts](#stock-accounts))
 - A Medication for each medicine and a Healthcare Practitioner for each app user

@@ -860,15 +860,21 @@ def suggestions(kind: str):
 
 
 def _prescription_rows(items):
+	from sky_healthcare.api import _medicine_groups
+
 	rows = []
+	groups = _medicine_groups()
 	for r in items or []:
 		code = r.get("medicine")
 		if not code:
 			continue
 		item = frappe.db.get_value(
-			"Item", {"name": code, "disabled": 0}, ["name", "item_name", "custom_medication"], as_dict=True
+			"Item",
+			{"name": code, "disabled": 0},
+			["name", "item_name", "item_group", "custom_medication"],
+			as_dict=True,
 		)
-		if not item:
+		if not item or item.item_group not in groups:  # a consumable is used in a treatment, not prescribed
 			frappe.throw(_("Medicine not found: {0}").format(code))
 		med = item.custom_medication or _medication_of(code)
 		if not med:

@@ -5,7 +5,7 @@
       <div class="surface h-44 animate-pulse" />
     </div>
     <template v-else>
-      <PageHeader :title="m.name" back="/medicines" :back-label="t('Medicines')">
+      <PageHeader :title="m.name" back="/medicines" :back-label="t('Medicines / consumables')">
         <template #meta>
           <div class="mt-3 flex flex-wrap items-center gap-2.5 text-[13px] text-ink-mute">
             <StatusBadge :status="m.status" />
@@ -16,11 +16,11 @@
           </div>
         </template>
         <template #actions>
-          <Btn variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code)" />
+          <Btn variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code, kindOf(m))" />
           <Btn variant="ghost" icon="lucide-trash-2" :label="t('Delete')" @click="confirmDelete" />
           <Btn icon="lucide-clipboard-list" :label="t('Request')" @click="openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1))" />
           <Btn icon="lucide-hand-heart" :label="t('Give out')" :to="{ path: '/give-out', query: { medicine: m.code } }" />
-          <Btn variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code)" />
+          <Btn variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code, kindOf(m))" />
         </template>
       </PageHeader>
 
@@ -74,11 +74,11 @@
                   <span class="font-label text-[13px] font-medium text-ink">{{ b.batch }}</span>
                   <span v-if="i === firstValid" class="rounded-full bg-apo px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-on-apo">{{ t('Give out first') }}</span>
                 </div>
-                <div class="font-label mt-1 text-[11.5px] uppercase text-ink-mute">{{ t('Exp') }} {{ b.expiry_date.slice(5, 7) }}/{{ b.expiry_date.slice(0, 4) }}</div>
+                <div class="font-label mt-1 text-[11.5px] uppercase text-ink-mute">{{ b.expiry_date ? `${t('Exp')} ${b.expiry_date.slice(5, 7)}/${b.expiry_date.slice(0, 4)}` : t('No expiry date') }}</div>
               </div>
               <div class="text-right">
                 <div class="font-display text-[24px] leading-none text-ink tabular">{{ num(b.qty) }}</div>
-                <ExpiryChip class="mt-1" :date="b.expiry_date" :days="b.days_left" :show-date="false" align="end" />
+                <ExpiryChip v-if="b.expiry_date" class="mt-1" :date="b.expiry_date" :days="b.days_left" :show-date="false" align="end" />
               </div>
             </li>
           </ul>
@@ -128,6 +128,7 @@ import BlisterGauge from '@/components/BlisterGauge.vue'
 import { get, post } from '@/api'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
+import { kindOf } from '@/kinds'
 import { ui, changed, openAddStock, openMedicine, openRequest } from '@/ui'
 
 const props = defineProps({ code: String })
@@ -146,7 +147,7 @@ const router = useRouter()
 function confirmDelete() {
   dialog.danger({
     title: t('Delete {0}?', m.value.name),
-    message: t('It disappears from the medicine list. Its past movements stay in the records.'),
+    message: t('It disappears from the list. Its past movements stay in the records.'),
     confirmLabel: t('Delete'),
     onConfirm: async () => {
       try {

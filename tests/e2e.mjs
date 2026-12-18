@@ -150,8 +150,8 @@ const manifest = await staff.evaluate(async () => (await fetch(document.querySel
 await check('web app manifest is valid', manifest.start_url === '/sky-healthcare/' && manifest.icons.length === 3)
 
 // add a medicine with starting stock
-await click(staff, 'Medicines', 'a')
-await waitText(staff, 'medicines on your list')
+await click(staff, 'Medicines / consumables', 'a')
+await waitText(staff, 'products on your list')
 await shot(staff, '02-medicines')
 await click(staff, 'New medicine')
 await fill(staff, 'Medicine name', MED, 'dialog')
@@ -173,7 +173,7 @@ await check('new medicine created with 50 in stock', med.stock === 50 && med.bat
 // add stock with an earlier expiry, from the medicine page (the medicine must come pre-selected)
 await click(staff, 'Add stock', 'main//button')
 await sleep(1200)
-const preset = await staff.evaluate(() => document.querySelector('[role="dialog"] button[role="combobox"], [role="dialog"] input[role="combobox"]')?.textContent || document.querySelector('[role="dialog"] [role="combobox"]')?.value)
+const preset = await staff.evaluate(() => [...document.querySelectorAll('[role="dialog"] [role="combobox"]')].map((e) => e.value || e.textContent).join(' | '))
 await check('add stock from a medicine page pre-selects it', (preset || '').includes('E2E Ceftriaxone'), preset)
 await fill(staff, 'Quantity received', '30', 'dialog')
 await fill(staff, 'Expiry date', '2028-02-29', 'dialog')

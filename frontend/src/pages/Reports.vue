@@ -23,8 +23,8 @@
           <FormControl v-model="kind" type="select" :label="t('Type')" variant="outline" size="md"
             :options="[{ label: t('All'), value: '' }, { label: t('Stock in'), value: 'in' }, { label: t('Stock out'), value: 'out' }]" />
         </div>
-        <div class="w-full sm:w-72"><MedicinePicker v-model="medicine" :label="t('Medicine')" size="md" /></div>
-        <Btn v-if="medicine" variant="ghost" icon="lucide-x" :label="t('Any medicine')" @click="medicine = null" />
+        <div class="w-full sm:w-72"><MedicinePicker v-model="medicine" :label="t('Product')" size="md" /></div>
+        <Btn v-if="medicine" variant="ghost" icon="lucide-x" :label="t('Any product')" @click="medicine = null" />
       </template>
       <div v-else-if="tab === 'expiry'" class="w-52">
         <FormControl v-model="days" type="select" :label="t('Expiring within')" variant="outline" size="md"
@@ -32,7 +32,7 @@
       </div>
       <div v-else class="w-60">
         <FormControl v-model="stockFilter" type="select" :label="t('Show')" variant="outline" size="md"
-          :options="[{ label: t('All medicines'), value: 'all' }, { label: t('Low or out of stock'), value: 'low' }]" />
+          :options="[{ label: t('All products'), value: 'all' }, { label: t('Low or out of stock'), value: 'low' }]" />
       </div>
       <div class="ml-auto pb-2 text-[13px] text-ink-mute tabular">{{ t('{0} rows', current.length) }}</div>
     </div>
@@ -59,7 +59,7 @@
       </ul>
       <table class="hidden w-full text-left lg:table text-[13.5px]">
         <thead><tr class="border-b border-line text-[12px] text-ink-mute">
-          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Date') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Medicine') }}</th>
+          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Date') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Product') }}</th>
           <th class="px-3 py-3.5 text-right font-medium">{{ t('Quantity') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Reason') }}</th>
           <th class="hidden px-3 py-3.5 font-medium xl:table-cell">{{ t('Lot') }}</th><th class="hidden px-3 py-3.5 font-medium xl:table-cell">{{ t('By') }}</th>
           <th class="py-3.5 pl-3 pr-6 text-right font-medium">{{ t('Balance') }}</th></tr></thead>
@@ -93,7 +93,7 @@
       </ul>
       <table class="hidden w-full text-left text-[13.5px] lg:table">
         <thead><tr class="border-b border-line text-[12px] text-ink-mute">
-          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Medicine') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Lot') }}</th>
+          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Product') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Lot') }}</th>
           <th class="px-3 py-3.5 font-medium">{{ t('Expiry date') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Time left') }}</th>
           <th class="px-3 py-3.5 text-right font-medium">{{ t('Quantity') }}</th><th class="hidden py-3.5 pl-3 pr-6 font-medium xl:table-cell">{{ t('Location') }}</th></tr></thead>
         <tbody>
@@ -125,7 +125,7 @@
       </ul>
       <table class="hidden w-full text-left text-[13.5px] lg:table">
         <thead><tr class="border-b border-line text-[12px] text-ink-mute">
-          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Medicine') }}</th><th class="hidden px-3 py-3.5 font-medium xl:table-cell">{{ t('Category') }}</th>
+          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Product') }}</th><th class="hidden px-3 py-3.5 font-medium xl:table-cell">{{ t('Category') }}</th>
           <th class="px-3 py-3.5 font-medium">{{ t('In stock') }}</th><th class="px-3 py-3.5 text-right font-medium">{{ t('Minimum') }}</th>
           <th class="px-3 py-3.5 font-medium">{{ t('Nearest expiry') }}</th><th class="py-3.5 pl-3 pr-6 font-medium">{{ t('Status') }}</th></tr></thead>
         <tbody>
@@ -209,13 +209,13 @@ async function load() {
 function exportCsv() {
   if (tab.value === 'movements')
     downloadCsv(`movements_${from.value}_${to.value}.csv`,
-      [t('Date'), t('Medicine'), t('Direction'), t('Quantity'), t('Reason'), t('Recipient'), t('Lot'), t('By'), t('Balance'), t('Status')],
+      [t('Date'), t('Product'), t('Direction'), t('Quantity'), t('Reason'), t('Recipient'), t('Lot'), t('By'), t('Balance'), t('Status')],
       movements.value.map((r) => [r.date, r.medicine_name, r.direction === 'in' ? t('In') : t('Out'), r.qty, t(r.reason || ''), r.recipient, r.batch, r.by, r.balance, r.cancelled ? t('Cancelled') : '']))
   else if (tab.value === 'expiry')
-    downloadCsv(`expiry_${today()}.csv`, [t('Medicine'), t('Lot'), t('Expiry date'), t('Days left'), t('Quantity'), t('Unit'), t('Location')],
+    downloadCsv(`expiry_${today()}.csv`, [t('Product'), t('Lot'), t('Expiry date'), t('Days left'), t('Quantity'), t('Unit'), t('Location')],
       expiry.value.map((r) => [r.medicine_name, r.batch, r.expiry_date, r.days_left, r.qty, r.unit, r.location]))
   else
-    downloadCsv(`stock_${today()}.csv`, [t('Medicine'), t('Category'), t('In stock'), t('Unit'), t('Minimum'), t('Nearest expiry'), t('Status')],
+    downloadCsv(`stock_${today()}.csv`, [t('Product'), t('Category'), t('In stock'), t('Unit'), t('Minimum'), t('Nearest expiry'), t('Status')],
       stock.value.map((r) => [r.name, t(r.category), r.stock, r.unit, r.minimum, r.nearest_expiry, r.status]))
 }
 

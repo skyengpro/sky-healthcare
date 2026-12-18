@@ -32,7 +32,30 @@ CATEGORIES = [
 	"Respiratory",
 	"Other Medicine",
 ]
-UOMS = ["Tablet", "Capsule", "Bottle", "Vial", "Sachet", "Box", "Tube", "Ampoule", "Strip", "Pack"]
+# Not "Consumable": ERPNext ships a group of that name that cannot hold categories.
+CONSUMABLE_CATEGORIES = [
+	"Gloves and Protection",
+	"Dressings and Bandages",
+	"Syringes and Needles",
+	"Infusion and Catheters",
+	"Tests and Laboratory",
+	"Cleaning and Disinfection",
+	"Other Consumable",
+]
+UOMS = [
+	"Tablet",
+	"Capsule",
+	"Bottle",
+	"Vial",
+	"Sachet",
+	"Box",
+	"Tube",
+	"Ampoule",
+	"Strip",
+	"Pack",
+	"Pair",
+	"Roll",
+]
 FORMS = (
 	"Tablet\nCapsule\nSyrup\nInjection\nCream / Ointment\nDrops\nInhaler\nPowder / Sachet\nSuppository\nOther"
 )
@@ -417,11 +440,15 @@ def _insert_if_missing(doctype, name, **fields):
 
 
 def create_catalogue():
-	_insert_if_missing(
-		"Item Group", "Medicine", item_group_name="Medicine", parent_item_group="All Item Groups", is_group=1
-	)
-	for c in CATEGORIES:
-		_insert_if_missing("Item Group", c, item_group_name=c, parent_item_group="Medicine", is_group=0)
+	from sky_healthcare.api import KINDS
+
+	for kind, categories in (("medicine", CATEGORIES), ("consumable", CONSUMABLE_CATEGORIES)):
+		root = KINDS[kind]
+		_insert_if_missing(
+			"Item Group", root, item_group_name=root, parent_item_group="All Item Groups", is_group=1
+		)
+		for c in categories:
+			_insert_if_missing("Item Group", c, item_group_name=c, parent_item_group=root, is_group=0)
 	for u in UOMS:
 		_insert_if_missing("UOM", u, uom_name=u, enabled=1, must_be_whole_number=1)
 

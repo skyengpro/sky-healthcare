@@ -113,7 +113,7 @@
           <ul class="space-y-3">
             <li v-for="(r, i) in form.prescriptions" :key="r.key" class="rounded-[16px] border border-line bg-paper/60 p-3 md:p-4">
               <div class="flex items-start gap-2">
-                <div class="min-w-0 flex-1"><MedicinePicker v-model="r.medicine" size="md" @select="(m) => (r.stock = m ? m.stock : null)" /></div>
+                <div class="min-w-0 flex-1"><MedicinePicker v-model="r.medicine" kind="medicine" size="md" @select="(m) => (r.stock = m ? m.stock : null)" /></div>
                 <button type="button" class="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-mute transition hover:bg-alert-soft hover:text-alert" :aria-label="t('Remove')"
                   @click="form.prescriptions.splice(i, 1)"><span class="lucide-x size-4" /></button>
               </div>

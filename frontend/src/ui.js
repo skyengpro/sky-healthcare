@@ -4,8 +4,8 @@ import { reactive } from 'vue'
 
 export const ui = reactive({
   version: 0,
-  addStock: { open: false, medicine: null },
-  medicine: { open: false, code: null },
+  addStock: { open: false, medicine: null, kind: 'medicine' },
+  medicine: { open: false, code: null, kind: 'medicine' },
   request: { open: false, medicine: null, qty: null, doc: null },
   sync: { open: false },
   patient: { open: false, name: null },
@@ -15,8 +15,8 @@ export const ui = reactive({
 })
 
 export const changed = () => ui.version++
-export const openAddStock = (medicine = null) => Object.assign(ui.addStock, { open: true, medicine })
-export const openMedicine = (code = null) => Object.assign(ui.medicine, { open: true, code })
+export const openAddStock = (medicine = null, kind = 'medicine') => Object.assign(ui.addStock, { open: true, medicine, kind })
+export const openMedicine = (code = null, kind = 'medicine') => Object.assign(ui.medicine, { open: true, code, kind })
 export const openRequest = (medicine = null, qty = null) => Object.assign(ui.request, { open: true, medicine, qty, doc: null })
 export const viewRequest = (doc) => Object.assign(ui.request, { open: true, medicine: null, qty: null, doc })
 export const openPatient = (name = null) => Object.assign(ui.patient, { open: true, name })

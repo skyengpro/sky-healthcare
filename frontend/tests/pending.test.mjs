@@ -46,6 +46,12 @@ test('a medicine made offline appears in the list, with the stock added to it af
   assert.deepEqual(rows.map((r) => r.name), ['Newmed', 'Para'])
 })
 
+test('a consumable made offline is listed as a consumable, without a required expiry date', () => {
+  const create = item('save_medicine', { name: 'Gloves M', category: 'Gloves', unit: 'Box', kind: 'consumable' }, { localId: 'local:g1' })
+  const row = overlay('medicines', {}, [med], [create]).find((r) => r.name === 'Gloves M')
+  assert.deepEqual([row.kind, row.needs_expiry], ['consumable', false])
+})
+
 test('the page of a medicine made offline is built from the waiting change', () => {
   const create = item('save_medicine', { name: 'Newmed', category: 'Analgesic', unit: 'Tablet', minimum: 2 }, { localId: 'local:m1' })
   const m = overlay('medicine', { code: 'local:m1' }, undefined, [create])
@@ -120,6 +126,8 @@ test('a category made offline is offered in the forms', () => {
   const boot = { user: {}, options: { categories: ['Antibiotic'] } }
   const out = overlay('boot', {}, boot, [item('add_category', { name: 'Antiparasitic' })])
   assert.deepEqual(out.options.categories, ['Antibiotic', 'Antiparasitic'])
+  const both = overlay('boot', {}, boot, [item('add_category', { name: 'Gloves', kind: 'consumable' })])
+  assert.deepEqual([both.options.categories, both.options.consumable_categories], [['Antibiotic'], ['Gloves']])
 })
 
 test('treatment types made offline are listed, and hidden ones follow the filter', () => {

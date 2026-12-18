@@ -7,7 +7,7 @@
         :placeholder="t('e.g. Wound dressing')" />
       <FormControl variant="outline" v-model="form.description" type="textarea" :rows="2" :label="t('Description (optional)')" size="lg"
         :placeholder="t('e.g. Clean the wound and apply a sterile dressing')" />
-      <MedicineRows v-model="form.items" :label="t('Medicines used each time')" :hint="t('Can be changed for each patient')" />
+      <MedicineRows v-model="form.items" :label="t('Medicines and consumables used each time')" :hint="t('Can be changed for each patient')" />
       <label v-if="editing" class="flex items-center gap-2.5 text-[13.5px] text-ink-soft">
         <input v-model="form.disabled" type="checkbox" class="rounded border-line text-ink focus:ring-apo/30" />
         {{ t('No longer used (hide it from the list)') }}

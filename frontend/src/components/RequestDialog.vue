@@ -1,6 +1,6 @@
 <template>
   <Sheet v-model:open="ui.request.open" :title="doc?.number ? t('Medical request {0}', doc.number) : t('Medical request')"
-    :message="doc ? '' : t('Ask for medicines to be ordered. An administrator approves the request. It does not add stock.')"
+    :message="doc ? '' : t('Ask for medicines or consumables to be ordered. An administrator approves the request. It does not add stock.')"
     icon="lucide-clipboard-list" theme="blue" size="2xl">
     <form class="space-y-4" @submit.prevent="save">
       <div v-if="doc" class="space-y-1.5">
@@ -21,7 +21,7 @@
                 <input v-model="allChecked" type="checkbox" class="rounded border-line text-ink focus:ring-apo/30" :aria-label="t('Select all rows')" />
               </th>
               <th class="w-8 py-2 pl-2.5 font-medium">{{ t('No.') }}</th>
-              <th class="px-2 py-2 font-medium">{{ t('Medicine') }}</th>
+              <th class="px-2 py-2 font-medium">{{ t('Medicine or consumable') }}</th>
               <th class="w-[76px] px-2 py-2 text-right font-medium">{{ t('Quantity') }}</th>
               <th class="w-[68px] py-2 pl-1 pr-2.5 font-medium">{{ t('UOM') }}</th>
             </tr>
@@ -62,7 +62,7 @@
         </div>
       </div>
       <FormControl v-if="editable" variant="outline" :model-value="form.needed_by" type="date" format="D MMM YYYY" :label="t('Needed by')" size="lg"
-        :min="today()" :description="t('Set from the urgency. Change it if you need the medicines on another date.')"
+        :min="today()" :description="t('Set from the urgency. Change it if you need them on another date.')"
         @update:model-value="(v) => { form.needed_by = v; neededSetByHand = true }" />
       <FormControl v-if="editable" variant="outline" v-model="form.reason" type="textarea" :rows="3" :label="t('Reason (optional)')"
         :placeholder="t('e.g. Stock will run out next week')" size="lg" />
@@ -167,11 +167,11 @@ function removeChecked() {
 async function save() {
   error.value = ''
   const filled = rows.value.filter((r) => r.medicine)
-  if (!filled.length) return (error.value = t('Please choose a medicine.'))
+  if (!filled.length) return (error.value = t('Please choose a product.'))
   if (filled.some((r) => !(Number(r.qty) > 0))) return (error.value = t('Please enter a quantity above 0.'))
   const twice = filled.find((r, i) => filled.findIndex((o) => o.medicine === r.medicine) !== i)
   if (twice) return (error.value = t('{0} is listed twice. Keep one row and add up the quantity.', twice.medicine_name || twice.medicine))
-  if (!form.needed_by) return (error.value = t('Please choose the date the medicines are needed by.'))
+  if (!form.needed_by) return (error.value = t('Please choose the date they are needed by.'))
   if (form.needed_by < today()) return (error.value = t('The date needed cannot be in the past.'))
 
   const items = filled.map(({ medicine, medicine_name, qty, unit }) => ({ medicine, medicine_name, qty, unit }))

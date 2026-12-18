@@ -139,8 +139,8 @@ current = staff
 await login(staff, S_USER, S_PW)
 
 // 1. staff add a medicine (Item + batch + stock entry, and a Medication in Frappe Health)
-await click(staff, 'Medicines', 'a')
-await waitText(staff, 'medicines on your list')
+await click(staff, 'Medicines / consumables', 'a')
+await waitText(staff, 'products on your list')
 await click(staff, 'New medicine')
 await fill(staff, 'Medicine name', MED, 'dialog')
 await choose(staff, 'Category', 'Analgesic', 'dialog')

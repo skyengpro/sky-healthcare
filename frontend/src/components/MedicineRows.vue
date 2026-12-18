@@ -26,7 +26,7 @@
       </li>
     </ul>
     <button type="button" class="mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[13px] font-semibold text-apo transition hover:bg-apo-mist"
-      @click="add"><span class="lucide-plus size-4" /> {{ t('Add a medicine') }}</button>
+      @click="add"><span class="lucide-plus size-4" /> {{ t('Add a medicine or consumable') }}</button>
   </div>
 </template>
 

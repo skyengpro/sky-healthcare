@@ -217,7 +217,7 @@ const pending = computed(() => alerts.data?.pending.length || 0)
 const sections = computed(() => [
   { label: 'Stock', first: true, items: [
     { to: '/', label: 'Dashboard', icon: 'lucide-layout-grid', exact: true },
-    { to: '/medicines', label: 'Medicines', icon: 'lucide-pill' },
+    { to: '/medicines', label: 'Medicines / consumables', icon: 'lucide-pill' },
     { to: '/give-out', label: 'Give out stock', icon: 'lucide-hand-heart' },
     { to: '/requests', label: 'Medical requests', icon: 'lucide-clipboard-list', badge: pending.value || null },
     { to: '/reports', label: 'Reports', icon: 'lucide-chart-no-axes-column' },
@@ -234,14 +234,14 @@ const mobileNav = computed(() =>
   session.health
     ? [
         { to: '/', short: 'Home', icon: 'lucide-layout-grid', exact: true },
-        { to: '/medicines', short: 'Medicines', icon: 'lucide-pill' },
+        { to: '/medicines', short: 'Stock', icon: 'lucide-pill' },
         { to: '#new-patient', short: 'New patient', icon: 'lucide-user-plus', action: () => openPatient() },
         { to: '/patients', short: 'Patients', icon: 'lucide-users-round' },
         { to: '/requests', short: 'Requests', icon: 'lucide-clipboard-list', badge: pending.value },
       ]
     : [
         { to: '/', short: 'Home', icon: 'lucide-layout-grid', exact: true },
-        { to: '/medicines', short: 'Medicines', icon: 'lucide-pill' },
+        { to: '/medicines', short: 'Stock', icon: 'lucide-pill' },
         { to: '/give-out', short: 'Give out', icon: 'lucide-hand-heart', primary: true },
         { to: '/requests', short: 'Requests', icon: 'lucide-clipboard-list', badge: pending.value },
         { to: '/reports', short: 'Reports', icon: 'lucide-chart-no-axes-column' },

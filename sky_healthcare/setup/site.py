@@ -231,10 +231,12 @@ def _medicines(rows, report):
 		code = frappe.db.get_value("Item", {"item_name": m["name"]}, "name")
 		if not code:
 			stock = m.get("stock") or {}
+			kind = m.get("kind", "medicine")
 			code = save_medicine(
 				name=m["name"],
-				category=m.get("category", "Other Medicine"),
-				unit=m.get("unit", "Tablet"),
+				kind=kind,
+				category=m.get("category", "Other Consumable" if kind == "consumable" else "Other Medicine"),
+				unit=m.get("unit", "Nos" if kind == "consumable" else "Tablet"),
 				form=m.get("form"),
 				strength=m.get("strength"),
 				minimum=m.get("minimum", 0),

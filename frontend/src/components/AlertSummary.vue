@@ -28,11 +28,11 @@ const items = computed(() => {
   const names = (list, key = 'medicine_name') => [...new Set(list.map((x) => x[key] || x.name))].slice(0, 3).join(', ')
   return [
     d.expired.length && { key: 'expired', to: '/medicines?status=expired', icon: 'lucide-octagon-alert', tone: 'bg-alert-soft text-alert',
-      title: t('{0} medicine(s) with expired stock', new Set(d.expired.map((x) => x.medicine)).size), text: names(d.expired) },
+      title: t('{0} product(s) with expired stock', new Set(d.expired.map((x) => x.medicine)).size), text: names(d.expired) },
     d.low.length && { key: 'low', to: '/medicines?status=low', icon: 'lucide-trending-down', tone: 'bg-warn-soft text-warn',
-      title: t('{0} medicine(s) low or out of stock', d.low.length), text: names(d.low, 'name') },
+      title: t('{0} product(s) low or out of stock', d.low.length), text: names(d.low, 'name') },
     d.expiring.length && { key: 'expiring', to: '/medicines?status=expiring', icon: 'lucide-calendar-clock', tone: 'bg-warn-soft text-warn',
-      title: t('{0} medicine(s) expiring within 90 days', new Set(d.expiring.map((x) => x.medicine)).size), text: names(d.expiring) },
+      title: t('{0} product(s) expiring within 90 days', new Set(d.expiring.map((x) => x.medicine)).size), text: names(d.expiring) },
     d.pending.length && { key: 'pending', to: '/requests?status=pending', icon: 'lucide-clipboard-list', tone: 'bg-info-soft text-info',
       title: t('{0} request(s) waiting for your approval', d.pending.length), text: names(d.pending) },
   ].filter(Boolean)
