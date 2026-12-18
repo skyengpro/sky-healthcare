@@ -371,9 +371,9 @@ def _may_assign_patient(assigned_doctor):
 def center_doctors():
 	"""Enabled doctors of the caller's center: [{name, full_name}]."""
 	return frappe.db.sql(
-		f"""select distinct u.name, u.full_name from `tabUser` u
+		"""select distinct u.name, u.full_name from `tabUser` u
 		join `tabHas Role` hr on hr.parent = u.name and hr.parenttype = 'User'
-		where hr.role = %(role)s and u.enabled = 1 and u.{centers.FIELD} = %(center)s
+		where hr.role = %(role)s and u.enabled = 1 and u.custom_health_center = %(center)s
 		order by u.full_name""",
 		{"role": rbac.DOCTOR, "center": centers.name()},
 		as_dict=True,
@@ -389,11 +389,11 @@ def patient_assignments(search: str | None = None):
 	"""
 	_require_health()
 	rows = frappe.db.sql(
-		f"""select p.name, p.patient_name, p.{ASSIGNED_DOCTOR} as assigned_doctor
+		"""select p.name, p.patient_name, p.custom_assigned_doctor as assigned_doctor
 		from `tabPatient` p
-		where p.status = 'Active' and p.{centers.FIELD} = %(center)s
+		where p.status = 'Active' and p.custom_health_center = %(center)s
 			and (%(s)s is null or p.patient_name like %(s)s or p.name like %(s)s)
-		order by ifnull(p.{ASSIGNED_DOCTOR}, '') <> '', p.patient_name limit 500""",
+		order by ifnull(p.custom_assigned_doctor, '') <> '', p.patient_name limit 500""",
 		{"s": f"%{search}%" if search else None, "center": centers.name()},
 		as_dict=True,
 	)
@@ -947,9 +947,9 @@ def practitioners():
 	"""Doctors who can be chosen for an appointment or a consultation."""
 	_require_health()
 	rows = frappe.db.sql(
-		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
+		"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
-		where hp.status = 'Active' and u.{centers.FIELD} = %s
+		where hp.status = 'Active' and u.custom_health_center = %s
 			and exists (select 1 from `tabHas Role` r
 				where r.parent = u.name and r.parenttype = 'User' and r.role = %s)
 		order by hp.practitioner_name asc""",
