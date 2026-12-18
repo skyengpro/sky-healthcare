@@ -337,6 +337,13 @@ def setup_health():
 	configure_inpatient()
 
 
+# Healthcare Settings switched on, so a discharge is never blocked by pending treatments or bills
+DISCHARGE_SETTINGS = (
+	"allow_discharge_despite_unbilled_services",
+	"allow_discharge_despite_pending_healthcare_services",
+)
+
+
 def configure_inpatient():
 	"""Bed type for admissions, and discharge allowed while treatments or bills are pending (billing is not in the app)."""
 	from sky_healthcare.wards import BED_TYPE
@@ -349,10 +356,7 @@ def configure_inpatient():
 		allow_appointments=0,
 		is_billable=0,
 	)
-	for field in (
-		"allow_discharge_despite_unbilled_services",
-		"allow_discharge_despite_pending_healthcare_services",
-	):
+	for field in DISCHARGE_SETTINGS:
 		frappe.db.set_single_value("Healthcare Settings", field, 1)
 
 

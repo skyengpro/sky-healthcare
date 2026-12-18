@@ -4,6 +4,8 @@ Uses Frappe Health's Inpatient Record: the stay is created from the consultation
 encounter), admitted to a free bed of the center, then discharged. Online only.
 """
 
+import html
+
 import frappe
 from frappe import _
 from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_datetime
@@ -72,6 +74,8 @@ def _row(r):
 	r.in_hospital = r.status in IN_HOSPITAL
 	r.days = stay_days(r.admitted_datetime, r.discharge_datetime)
 	r.consultation = r.admission_encounter
+	# stored escaped (a Text Editor field); the app shows it as plain text
+	r.discharge_note = html.unescape(frappe.utils.strip_html(r.discharge_note or "")).strip()
 	return r
 
 
@@ -136,12 +140,23 @@ def free_beds():
 	return out
 
 
+def _locked(doctype, name, fields, changed):
+	"""Read a row and hold it until commit, so two admissions run one after the other.
+
+	When another request changed the row since this one started, MariaDB refuses the read.
+	"""
+	try:
+		return frappe.db.get_value(doctype, name, fields, as_dict=True, for_update=True)
+	except frappe.QueryDeadlockError:
+		frappe.throw(changed)
+
+
 def _check_bed(bed):
-	unit = frappe.db.get_value(
+	unit = _locked(
 		wards.DOCTYPE,
 		bed,
 		["name", "is_group", "inpatient_occupancy", "occupancy_status", centers.FIELD],
-		as_dict=True,
+		_("This bed is already taken. Please choose a free bed."),
 	)
 	if not unit or unit.get(centers.FIELD) != centers.name() or unit.is_group or not unit.inpatient_occupancy:
 		frappe.throw(_("Bed not found"), frappe.DoesNotExistError)
@@ -171,6 +186,7 @@ def admit(
 	)
 	if enc.docstatus != 1:
 		frappe.throw(_("Finish the consultation before admitting the patient"))
+	_locked("Patient", enc.patient, "name", _("This patient's file just changed. Please try again."))
 	current = frappe.db.get_value(
 		"Inpatient Record",
 		{"patient": enc.patient, "status": ["in", IN_HOSPITAL]},

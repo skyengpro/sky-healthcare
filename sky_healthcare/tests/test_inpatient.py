@@ -60,7 +60,7 @@ class TestHospitalStays(IntegrationTestCase):
 			self.beds[0], [b["name"] for w in run_as(self.staff, inpatient.free_beds) for b in w["beds"]]
 		)
 
-		result = run_as(self.staff, inpatient.discharge, name=name, note="Better")
+		result = run_as(self.staff, inpatient.discharge, name=name, note="Better <b>& home</b>")
 		record.reload()
 		self.assertEqual(record.status, "Discharged")
 		self.assertIsNotNone(record.discharge_datetime)
@@ -70,7 +70,11 @@ class TestHospitalStays(IntegrationTestCase):
 		)
 		self.assertFalse(frappe.db.get_value("Patient", patient, "inpatient_status"))
 		self.assertNotIn(name, [s.name for s in run_as(self.staff, inpatient.in_hospital)])
-		self.assertFalse(run_as(self.staff, health.patient, patient).in_hospital)
+		file = run_as(self.staff, health.patient, patient)
+		self.assertFalse(file.in_hospital)
+		# the note comes back as the doctor typed it, for the app to show as text
+		self.assertEqual(file.stays[0].discharge_note, "Better <b>& home</b>")
+		self.assertEqual(file.stays[0].note, "Drip twice a day")
 		# a second discharge (lost answer) changes nothing
 		run_as(self.staff, inpatient.discharge, name=name)
 

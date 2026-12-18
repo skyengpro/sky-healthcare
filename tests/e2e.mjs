@@ -1,11 +1,12 @@
 // End-to-end test of the Healthcare Management PWA in headless Chrome.
 //
-// Usage: node tests/e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir]
+// Usage: node tests/e2e.mjs <site-url> <staff-email> <staff-pw> <admin-email> <admin-pw> [screenshot-dir] [<network-email> <network-pw>]
+// The network administrator journey (admin space) runs only when its login is given.
 // Needs `puppeteer-core` and Google Chrome. Creates a medicine called "E2E Ceftriaxone <random>".
 import puppeteer from 'puppeteer-core'
 import fs from 'fs'
 
-const [SITE, S_USER, S_PW, A_USER, A_PW, SHOTS = 'screenshots'] = process.argv.slice(2)
+const [SITE, S_USER, S_PW, A_USER, A_PW, SHOTS = 'screenshots', N_USER, N_PW] = process.argv.slice(2)
 fs.mkdirSync(SHOTS, { recursive: true })
 const MED = `E2E Ceftriaxone ${Math.random().toString(36).slice(2, 6)}`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -111,14 +112,14 @@ const api = (page, method, args = {}) =>
     const r = await fetch(`/api/method/sky_healthcare.api.${method}?${new URLSearchParams(args)}`)
     return (await r.json()).message
   }, method, args)
-async function login(page, user, pw) {
+async function login(page, user, pw, landing = 'Good') {
   await page.goto(`${SITE}/sky-healthcare/login`, { waitUntil: 'networkidle0' })
   await fill(page, 'Email', user)
   await fill(page, 'Password', pw)
   await sleep(400)
   await click(page, 'Log in')
   await page.waitForFunction(() => !location.pathname.endsWith('/login'), { timeout: 30000 })
-  await waitText(page, 'Good')
+  await waitText(page, landing)
 }
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png` })
 
@@ -280,10 +281,26 @@ await click(admin, 'Approve', '*[@role="dialog"]//button')
 await sleep(1500)
 const reqs = await api(admin, 'requests')
 await check('admin approves the request', reqs.find((r) => r.medicine === MED)?.state === 'approved')
-await admin.goto(`${SITE}/sky-healthcare/staff`, { waitUntil: 'networkidle0' })
-await waitText(admin, 'Add a person')
-await shot(admin, '09-staff')
-await check('admin sees the staff page', (await text(admin)).includes('Grace Mbarga'))
+// people and centers are managed in the network admin space, never from a center
+await admin.goto(`${SITE}/sky-healthcare/admin`, { waitUntil: 'networkidle0' })
+await waitText(admin, 'Good')
+await check('a center manager cannot open the admin space', !new URL(admin.url()).pathname.startsWith('/sky-healthcare/admin'))
+
+// ---- network administrator ---------------------------------------------------------------
+if (N_USER) {
+  const network = await newPage()
+  current = network
+  await login(network, N_USER, N_PW, 'Health centers')
+  await shot(network, '09-network-centers')
+  await check('the network admin lands on the health centers', new URL(network.url()).pathname === '/sky-healthcare/admin')
+  await network.goto(`${SITE}/sky-healthcare/medicines`, { waitUntil: 'networkidle0' })
+  await waitText(network, 'Health centers')
+  await check('the network admin cannot open a center page', new URL(network.url()).pathname === '/sky-healthcare/admin')
+  await network.goto(`${SITE}/sky-healthcare/admin/staff`, { waitUntil: 'networkidle0' })
+  await waitText(network, 'Grace Mbarga')
+  await shot(network, '09-network-staff')
+  await check('the network admin sees the staff of the centers', true)
+} else console.log('SKIP network admin (pass <network-email> <network-pw> after the screenshot dir)')
 
 // ---- mobile + French --------------------------------------------------------------------
 const mobile = await newPage(390, 844)

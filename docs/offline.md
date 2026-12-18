@@ -14,7 +14,8 @@ Healthcare Management keeps working when the connection is lost and sends what w
   - *Your session ended.* Sign in again. Your saved changes are kept and sent after you sign in.
 - **The pill next to the language switch** counts the changes still waiting. Open it to see them. A refused change shows the reason,
   with **Try again** and **Discard**.
-- **Needs a connection:** managing staff, changing a password, approving or rejecting a request, deleting a medicine or a category.
+- **Needs a connection:** changing a password, approving or rejecting a request, deleting a medicine or a category, admitting a
+  patient to hospital or discharging them. The network admin space (centers, staff, wards and beds) works online only.
 - **Do not clear the browser's site data** while changes wait: they live on the device until they are sent. Logging out asks first.
 - **Open the app online once** on each device, and again after a long time, so the data kept on it is recent.
 

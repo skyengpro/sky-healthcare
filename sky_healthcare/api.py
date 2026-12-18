@@ -86,7 +86,7 @@ def _as_system():
 	app users deliberately have no ERPNext permissions. Documents still record the real
 	user, see `record_real_user`, and their change history names them through `audit_user`.
 	"""
-	user = frappe.session.user
+	user, sid, data = frappe.session.user, frappe.session.sid, frappe.session.data
 	# the caller already passed the app role check in `_writes`; the real user is restored below
 	frappe.set_user("Administrator")  # nosemgrep
 	frappe.session.data.audit_user = user  # shown as "Action taken by" in the change history
@@ -94,6 +94,8 @@ def _as_system():
 		yield user
 	finally:
 		frappe.set_user(user)  # nosemgrep
+		# set_user empties the session: put back its id and data (with the CSRF token)
+		frappe.session.sid, frappe.session.data = sid, data
 
 
 class SessionChanged(frappe.PermissionError):

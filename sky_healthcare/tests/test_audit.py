@@ -101,3 +101,21 @@ class TestAudit(IntegrationTestCase):
 		self.assertFalse(frappe.flags.sky_healthcare_elevated)
 		self.assertIsNone(frappe.flags.sky_healthcare_user)
 		self.assertNotIn("audit_user", frappe.session.data)
+
+
+class TestSessionKept(IntegrationTestCase):
+	def test_a_write_keeps_the_session_and_its_csrf_token(self):
+		"""Writing as Administrator must not empty the session: Frappe skips the CSRF check without a token."""
+		staff = make_staff()
+		frappe.set_user(staff)
+		frappe.session.sid = "test-sid"
+		frappe.session.data = frappe._dict(csrf_token="token-1")
+		try:
+			with api._as_system() as user:
+				self.assertEqual((user, frappe.session.user), (staff, "Administrator"))
+			self.assertEqual(frappe.session.user, staff)
+			self.assertEqual(frappe.session.sid, "test-sid")
+			self.assertEqual(frappe.session.data.csrf_token, "token-1")
+			self.assertNotIn("audit_user", frappe.session.data)
+		finally:
+			frappe.set_user("Administrator")
