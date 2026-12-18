@@ -12,6 +12,9 @@ const short = (m) => String(m || '').split('.').pop()
 
 export const pendingOf = (outbox, ...methods) => live(outbox).filter((i) => methods.includes(short(i.method)))
 
+/** Doctor's requests with a treatment recorded here and still waiting: they must not be recorded a second time. */
+const answered = (items) => new Set(items.filter((i) => short(i.method) === 'record_procedure').map((i) => i.data.service_request).filter(Boolean))
+
 /** Stock change per medicine (by code and by name) made by the waiting changes. */
 function stockDeltas(items) {
   const d = {}
@@ -218,6 +221,8 @@ export function overlay(method, params, data, outbox) {
       ]
       const recorded = items.filter((i) => short(i.method) === 'record_procedure' && i.data.patient === name)
       p.procedures = [...recorded.map((i) => procedureRow(i, i.localId || i.id, p.patient_name)).reverse(), ...(p.procedures || [])]
+      const requests = answered(items)
+      p.treatments_requested = (p.treatments_requested || []).filter((r) => !requests.has(r.name))
       const moved = items.filter((i) => ['complete_procedure', 'cancel_procedure'].includes(short(i.method)))
       if (moved.length && p.procedures) {
         p.procedures = p.procedures.map((r) => {
@@ -235,7 +240,9 @@ export function overlay(method, params, data, outbox) {
       if (created) return consultationDetail(created, name)
       const e = saves.filter((x) => x.data.name === name).pop()
       const f = items.filter((x) => short(x.method) === 'update_consultation' && x.data.name === name).pop()
+      const requests = answered(items)
       let c = data
+      if (requests.size) c = { ...c, treatments: (c.treatments || []).map((x) => (requests.has(x.service_request) ? { ...x, done: true } : x)) }
       if (e) c = consultationDetail(e, name, data)
       if (f) c = { ...c, practitioner: f.data.practitioner || c.practitioner, encounter_comment: f.data.notes || '', symptoms: f.data.symptoms || [], diagnoses: f.data.diagnoses || [], pending: true }
       return c

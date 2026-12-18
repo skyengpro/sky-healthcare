@@ -11,7 +11,6 @@ without a password in the config get a generated one, printed once at the end.
 """
 
 import json
-import secrets
 from pathlib import Path
 
 import frappe
@@ -104,7 +103,7 @@ def _setup_wizard(company, admin_user, report):
 		args.update(
 			full_name=admin_user["full_name"],
 			email=admin_user["email"],
-			password=admin_user.get("password") or _password(),
+			password=admin_user.get("password") or install.random_password(),
 		)
 		report["users"].append(
 			{
@@ -209,7 +208,7 @@ def _user(u):
 
 	email = u["email"].strip().lower()
 	new = not frappe.db.exists("User", email)
-	password = u.get("password") or (_password() if new else None)
+	password = u.get("password") or (install.random_password() if new else None)
 	if u.get("role") == "network":
 		role = centers.NETWORK_ADMIN
 		_network_admin(email, u["full_name"], password)
@@ -308,11 +307,6 @@ def _read_config(path):
 		if p.is_file():
 			return json.loads(p.read_text())
 	frappe.throw(_("Config file not found: {0}").format(path))
-
-
-def _password():
-	# letters, digits and a symbol, so it passes Frappe's password strength check
-	return secrets.token_urlsafe(10) + "-7a"
 
 
 def _print(report):

@@ -4,14 +4,12 @@ A test is a Lab Test Template of Frappe Health, shared by every center like the 
 consultation creates one Service Request per test. A test is not a treatment: it uses nothing from the stock.
 """
 
-import html
-
 import frappe
 from frappe import _
-from frappe.utils import cint
 
 from sky_healthcare import centers
-from sky_healthcare.api import _require_staff, _writes
+from sky_healthcare.api import _limit, _require_staff, _writes
+from sky_healthcare.plain_text import escape, unescape
 
 DOCTYPE = "Lab Test Template"
 ITEM_GROUP = "Laboratory"
@@ -113,8 +111,7 @@ def rows(tests, draft=None):
 		found = frappe.db.get_value(DOCTYPE, name, ["name", "disabled"], as_dict=True)
 		if found and found.disabled and found.name not in kept:
 			frappe.throw(_("This laboratory test was deleted from the list: {0}").format(found.name))
-		# Frappe Health stores this comment without cleaning it: kept escaped, read back with _note
-		note = html.escape(str(row.get("note") or "").strip()[:MAX_NOTE], quote=False)
+		note = escape(str(row.get("note") or "").strip()[:MAX_NOTE])
 		test = found.name if found else create_test(name)
 		out.setdefault(test, {"lab_test_code": test, "lab_test_name": test, "lab_test_comment": note})
 	return list(out.values())
@@ -169,10 +166,6 @@ def _set_disabled(name, disabled):
 	doc.save(ignore_permissions=True)
 
 
-def _note(value):
-	return html.unescape(value or "")
-
-
 def of_consultation(name):
 	tests = frappe.get_all(
 		"Lab Prescription",
@@ -181,7 +174,7 @@ def of_consultation(name):
 		order_by="idx",
 	)
 	for t in tests:
-		t.note = _note(t.note)
+		t.note = unescape(t.note)
 	return tests
 
 
@@ -201,7 +194,7 @@ def requested(patient: str, limit: int | str = 100):
 		},
 		fields=["name", "template_dn as test", "order_date", "practitioner_name", "order_group"],
 		order_by="order_date desc, creation desc",
-		limit=cint(limit),
+		limit=_limit(limit),
 	)
 	notes = {}
 	if tests:
@@ -215,5 +208,5 @@ def requested(patient: str, limit: int | str = 100):
 		):
 			notes[r.parent, r.lab_test_code] = r.lab_test_comment
 	for t in tests:
-		t.note = _note(notes.get((t.order_group, t.test)))
+		t.note = unescape(notes.get((t.order_group, t.test)))
 	return tests

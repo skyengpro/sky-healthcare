@@ -84,7 +84,7 @@
                 <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-apo-soft text-apo"><span class="lucide-pill size-4" /></span>
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-[14.5px] font-semibold text-ink">{{ r.medicine_name }}</div>
-                  <div class="text-[12.5px] text-ink-mute">{{ dosageLabel(r.dosage) }} · {{ durationLabel(r.period) }} · {{ r.practitioner_name }}</div>
+                  <div class="text-[12.5px] text-ink-mute">{{ dosageLabel(r.dosage) }} · {{ durationLabel(r.period) }}<template v-if="r.comment"> · {{ r.comment }}</template> · {{ r.practitioner_name }}</div>
                 </div>
                 <div class="text-right"><div class="font-display text-[19px] leading-none tabular text-ink">{{ num(r.quantity) }}</div><div class="mt-1 text-[11.5px] text-ink-mute">{{ date(r.order_date) }}</div></div>
               </li>

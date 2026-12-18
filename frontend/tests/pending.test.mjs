@@ -179,3 +179,11 @@ test('the list of laboratory tests shows the ones added and hides the ones delet
   const changes = [item('add_lab_test', { name: 'Zinc' }), item('add_lab_test', { name: 'urea' }), item('delete_lab_test', { name: 'HbA1c' })]
   assert.deepEqual(overlay('sky_healthcare.lab.lab_tests', {}, list, changes).map((r) => r.name), ['Urea', 'Zinc'])
 })
+
+test('a requested treatment recorded offline is not proposed again', () => {
+  const waiting = [item('record_procedure', { patient: 'P1', template: 'Dressing', complete: 1, service_request: 'SR-1' })]
+  const file = { name: 'P1', patient_name: 'Ann', treatments_requested: [{ name: 'SR-1' }, { name: 'SR-2' }], procedures: [] }
+  assert.deepEqual(overlay('patient', { name: 'P1' }, file, waiting).treatments_requested, [{ name: 'SR-2' }])
+  const treatments = [{ template: 'Dressing', service_request: 'SR-1', done: false }, { template: 'Injection', service_request: 'SR-2', done: false }]
+  assert.deepEqual(overlay('consultation', { name: 'C1' }, { name: 'C1', treatments }, waiting).treatments.map((x) => x.done), [true, false])
+})

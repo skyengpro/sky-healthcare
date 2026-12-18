@@ -962,6 +962,7 @@ export default {
   "Urine Culture": "ECBU",
   "Stool Examination": "Examen des selles",
   "Sputum Smear for Tuberculosis": "Examen des crachats (tuberculose)",
+  "Write the vital signs as numbers, like 37.5.": "Écrivez les signes vitaux en chiffres, comme 37,5.",
   "Write the blood pressure like 120/80.": "Écrivez la tension comme ceci : 120/80.",
   "Add a laboratory test": "Ajouter un examen",
   "New laboratory test": "Nouvel examen",

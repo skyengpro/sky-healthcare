@@ -235,14 +235,21 @@ function readBp(v = {}) {
   bpRead = { text: high || low ? `${high || ''}/${low || ''}` : v?.bp || '', high, low }
   return bpRead.text
 }
-/** The vital signs to send, or null when the blood pressure cannot be read. */
+/** The vital signs to send, or null (with the reason on the screen) when one cannot be read. */
 function vitalsToSend() {
-  const { bp, ...rest } = form.vitals
+  const { bp, ...typed } = form.vitals
+  // "37,5" is how a French keyboard writes it
+  const rest = Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, String(v || '').trim().replace(',', '.')]))
+  if (Object.values(rest).some((v) => v && !/^\d{1,3}(\.\d{1,3})?$/.test(v))) return refuse('Write the vital signs as numbers, like 37.5.')
   const text = String(bp || '').trim()
   if (!text) return { ...rest, bp_systolic: '', bp_diastolic: '' }
   const m = /^(\d{2,3})\s*[/\s-]\s*(\d{2,3})$/.exec(text)
   if (m) return { ...rest, bp_systolic: m[1], bp_diastolic: m[2] }
-  return text === bpRead.text ? { ...rest, bp_systolic: bpRead.high || '', bp_diastolic: bpRead.low || '' } : null
+  return text === bpRead.text ? { ...rest, bp_systolic: bpRead.high || '', bp_diastolic: bpRead.low || '' } : refuse('Write the blood pressure like 120/80.')
+}
+function refuse(message) {
+  error.value = t(message)
+  return null
 }
 const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], lab_tests: [], treatments: [] })
 
@@ -310,7 +317,7 @@ async function save(finish) {
   if (!form.patient) return (error.value = t('Please choose a patient.'))
   if (!form.practitioner) return (error.value = t('Please choose the doctor.'))
   const vitals = vitalsToSend()
-  if (!vitals) return (error.value = t('Write the blood pressure like 120/80.'))
+  if (!vitals) return
   const rx = form.prescriptions.filter((r) => r.medicine)
   saving.value = finish ? 'finish' : 'draft'
   try {
@@ -345,7 +352,7 @@ async function saveEdit() {
   error.value = ''
   if (!form.practitioner) return (error.value = t('Please choose the doctor.'))
   const vitals = vitalsToSend()
-  if (!vitals) return (error.value = t('Write the blood pressure like 120/80.'))
+  if (!vitals) return
   saving.value = 'edit'
   try {
     const res = await write(H('update_consultation'), { name: props.name, practitioner: form.practitioner, symptoms: form.symptoms, diagnoses: form.diagnoses, notes: form.notes, vitals },

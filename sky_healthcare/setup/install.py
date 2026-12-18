@@ -1,8 +1,10 @@
+import secrets
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 ROLES = ["Clinic Staff", "Clinic Admin", "Health Network Admin"]
-DEFAULT_ADMIN = {"email": "clinic.admin@gmail.com", "password": "clinicadmin123"}
+DEFAULT_ADMIN = "clinic.admin@gmail.com"
 # Site-wide. Re-applied at each migration; docs/default_install_configuration.md explains each one.
 STOCK_SETTINGS = {
 	"enable_serial_and_batch_no_for_item": 1,
@@ -414,14 +416,22 @@ def create_roles():
 			frappe.db.set_value("Role", role, "desk_access", 0)
 
 
+def random_password():
+	# letters, digits and a symbol, so it passes Frappe's password strength check
+	return secrets.token_urlsafe(10) + "-7a"
+
+
 def create_default_admin():
-	"""The first clinic administrator. An existing user with this email is left as it is."""
-	if frappe.db.exists("User", DEFAULT_ADMIN["email"]):
+	"""The first clinic administrator. An existing user with this email is left as it is.
+
+	The password is made for this site and printed once: only its hash is stored.
+	"""
+	if frappe.db.exists("User", DEFAULT_ADMIN):
 		return
 	user = frappe.get_doc(
 		{
 			"doctype": "User",
-			"email": DEFAULT_ADMIN["email"],
+			"email": DEFAULT_ADMIN,
 			"first_name": "Clinic",
 			"last_name": "Admin",
 			"send_welcome_email": 0,
@@ -429,11 +439,16 @@ def create_default_admin():
 			"roles": [{"role": "Clinic Admin"}],
 		}
 	)
-	user.new_password = DEFAULT_ADMIN["password"]
+	password = random_password()
+	user.new_password = password
 	# a site's password policy must not stop the install
 	user.flags.ignore_password_policy = True
 	user.flags.ignore_permissions = True
 	user.insert()
+	print(
+		"\nHealthcare Management: first administrator (the password is shown once, keep it safe)\n"
+		f"    {DEFAULT_ADMIN}    {password}\n"
+	)
 
 
 def _insert_if_missing(doctype, name, **fields):

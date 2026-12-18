@@ -79,6 +79,11 @@ def _medicine_groups():
 	return _groups("medicine")
 
 
+def _limit(limit, most=1000):
+	"""How many rows a list may return: what the app asked for, within reason."""
+	return min(max(cint(limit), 0), most)
+
+
 def _kind_by_group():
 	"""{category: kind} of everything the app keeps in stock."""
 	return {group: kind for kind in KINDS for group in _groups(kind)}
@@ -88,6 +93,19 @@ def _check_kind(kind):
 	if kind not in KINDS:
 		frappe.throw(_("Please choose medicine or consumable"))
 	return kind
+
+
+def _in_store(code):
+	"""Whether an item is a medicine or a consumable. The site holds other items too (services, office supplies)."""
+	return frappe.db.get_value("Item", code, "item_group") in _kind_by_group()
+
+
+def _product_named(name):
+	"""(code, disabled) of the product with that code or name, if there is one."""
+	groups = {"item_group": ["in", list(_kind_by_group())]}
+	for field in ("name", "item_name"):
+		if found := frappe.db.get_value("Item", {field: name, **groups}, ["name", "disabled"]):
+			return found
 
 
 def _categories(kind):
@@ -523,9 +541,7 @@ def save_medicine(
 
 	restored = False
 	if not code:
-		existing = frappe.db.get_value("Item", name, ["name", "disabled"]) or frappe.db.get_value(
-			"Item", {"item_name": name}, ["name", "disabled"]
-		)
+		existing = _product_named(name)
 		if existing and not existing[1]:
 			frappe.throw(
 				_("{0} already exists. Open it and use Add Stock instead.").format(name),
@@ -568,7 +584,8 @@ def save_medicine(
 		{
 			"doctype": "Item",
 			"custom_client_id": client_id,
-			"item_code": name,
+			# a laboratory test or a treatment type may already have an Item of that name
+			"item_code": name if not frappe.db.exists("Item", name) else f"{name} ({kind})",
 			"item_name": name,
 			"item_group": category,
 			"stock_uom": unit,
@@ -627,7 +644,13 @@ def delete_medicine(code: str):
 		or frappe.db.exists("Stock Entry Detail", {"item_code": code})
 		or frappe.db.exists("Material Request Item", {"item_code": code})
 		or frappe.db.exists("Batch", {"item": code})
-		or (health.has_health() and frappe.db.exists("Clinical Procedure Item", {"item_code": code}))
+		or (
+			health.has_health()
+			and (
+				frappe.db.exists("Clinical Procedure Item", {"item_code": code})
+				or frappe.db.exists("Drug Prescription", {"drug_code": code})
+			)
+		)
 	)
 	if used:
 		frappe.db.set_value("Item", code, "disabled", 1)
@@ -831,7 +854,7 @@ def request_stock(
 	_require_staff()
 	if not name and (done := _existing("Material Request", client_id)):
 		return {"request": done, "duplicate": True}
-	lines = _request_lines(medicine, qty, items)
+	lines = _request_lines(medicine, qty, items, name)
 	if urgency not in URGENCY_DAYS:
 		urgency = "Routine"
 	if needed_by and getdate(needed_by) < getdate(nowdate()):
@@ -905,13 +928,21 @@ def number_existing_requests():
 		)
 
 
-def _request_lines(medicine, qty, items):
+def _request_lines(medicine, qty, items, name=None):
 	lines = frappe.parse_json(items) if items else [{"medicine": medicine, "qty": qty}]
+	# a request made in the Desk may hold other items: they can stay when it is changed
+	kept = (
+		set(frappe.get_all("Material Request Item", filters={"parent": name}, pluck="item_code"))
+		if name
+		else set()
+	)
 	seen = set()
 	for line in lines:
 		code = line.get("medicine")
 		if not code:
 			frappe.throw(_("Please choose a medicine on every row."))
+		if code not in kept and not _in_store(code):
+			frappe.throw(_("Product not found"))
 		if flt(line.get("qty")) <= 0:
 			frappe.throw(_("Quantity must be more than 0"))
 		if code in seen:
@@ -1002,7 +1033,7 @@ def requests(status: str | None = None, limit: int | str = 100):
 		where mr.material_request_type = 'Purchase' and mr.custom_health_center = %(center)s
 		order by mr.creation desc limit %(limit)s
 		""",
-		{"limit": cint(limit), "center": centers.name()},
+		{"limit": _limit(limit), "center": centers.name()},
 		as_dict=True,
 	)
 	lines = _request_items([r.name for r in rows])
@@ -1048,7 +1079,7 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 	# Optional filters are passed as NULL when unused, so the query text never changes.
 	values = {
 		"wh": _warehouse(),
-		"limit": cint(limit),
+		"limit": _limit(limit),
 		"medicine": medicine or None,
 		"from_date": from_date or None,
 		"to_date": to_date or None,
