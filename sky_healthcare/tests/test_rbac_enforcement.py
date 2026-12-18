@@ -4,7 +4,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, nowdate
 
-from sky_healthcare import api, centers, health, inpatient, rbac
+from sky_healthcare import api, centers, health, inpatient, lab, rbac
 from sky_healthcare.tests.utils import (
 	ensure_stock_adjustment_account,
 	make_center,
@@ -158,6 +158,22 @@ class TestPatientAssignment(RoleCase):
 			self.refused(user, health.assign_patient, patient=patient, doctor=self.doctor)
 
 
+class TestLabTestAccess(RoleCase):
+	def test_doctors_and_the_admin_add_tests_and_only_the_admin_deletes(self):
+		for user in (self.nurse, self.stock):
+			self.refused(user, lab.add_lab_test, name=unique("ZZ Test"))
+		name = unique("ZZ Test")
+		run_as(self.doctor, lab.add_lab_test, name=name)
+		self.refused(self.doctor, lab.delete_lab_test, name=name)
+		run_as(self.admin, lab.delete_lab_test, name=name)
+
+	def test_the_tests_of_a_patient_are_for_doctors_and_nurses(self):
+		patient = self.patient_by(self.nurse)
+		self.assertEqual(run_as(self.nurse, lab.requested, patient=patient), [])
+		for user in (self.stock, self.admin):
+			self.refused(user, lab.requested, patient=patient)
+
+
 class TestStockAccess(RoleCase):
 	def test_everyone_in_the_center_reads_stock(self):
 		for user in (self.doctor, self.nurse, self.stock, self.admin):
@@ -212,6 +228,7 @@ class TestStockAccess(RoleCase):
 		care = run_as(self.admin, api.dashboard)["care"]
 		self.assertGreaterEqual(care["patients"], 1)
 		self.assertEqual((care["recent"], care["consultations"]), ([], []))
+		self.assertEqual((care["hospital"]["now"], care["hospital"]["left"]), ([], []))
 		self.assertIsNone(run_as(self.stock, api.dashboard)["care"])
 
 

@@ -250,12 +250,14 @@ const mentionsLocal = (value) => {
   return false
 }
 
-export async function get(method, params = {}) {
+/** `keep: false` leaves no copy of the answer on the device (and so has nothing to show offline). */
+export async function get(method, params = {}, { keep = true } = {}) {
   params = resolve(params)
   const query = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
   ).toString()
   const url = methodUrl(method) + (query ? `?${query}` : '')
+  if (!keep) return request(url, { headers: { Accept: 'application/json' }, cache: 'no-store' })
   const show = (data) => overlay(method, params, data, net.outbox)
   // a record that only exists on this device is built from what is waiting to be sent
   if (mentionsLocal(params)) {

@@ -1,6 +1,6 @@
 <template>
   <div>
-    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Record medicine that leaves the store without a patient: damaged, expired or adjusted.')">
+    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Record medicines and consumables that leave the store without a patient: damaged, expired or adjusted.')">
       <template v-if="session.health" #meta>
         <p class="mt-2 flex items-center gap-1.5 text-[13px] text-ink-mute">
           <span class="lucide-info size-3.5 shrink-0" /> {{ t('Medicine given to a patient is recorded as a treatment.') }}
@@ -11,7 +11,7 @@
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <form class="surface rise p-5 md:p-7" @submit.prevent="save">
-        <MedicinePicker v-model="form.medicine" :label="t('Medicine')" required @select="(m) => (picked = m)" />
+        <MedicinePicker v-model="form.medicine" :label="t('Medicine or consumable')" required @select="(m) => (picked = m)" />
         <div v-if="picked" class="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
           <span class="rounded-full bg-apo-soft px-2.5 py-1 font-medium text-apo-deep tabular">{{ t('Available: {0} {1}', num(available), t(picked.unit)) }}</span>
           <span v-if="picked.expired_qty > 0" class="rounded-full bg-alert-soft px-2.5 py-1 font-medium text-alert">{{ t('{0} expired (cannot be given to patients)', num(picked.expired_qty)) }}</span>
@@ -126,7 +126,7 @@ function reset() {
 
 async function save() {
   error.value = ''
-  if (!form.medicine) return (error.value = t('Please choose a medicine.'))
+  if (!form.medicine) return (error.value = t('Please choose a product.'))
   if (!(Number(form.qty) > 0)) return (error.value = t('Please enter a quantity above 0.'))
   if (picked.value && Number(form.qty) > available.value)
     return (error.value = expiredReason.value ? t('Only {0} expired units are in stock.', num(available.value))

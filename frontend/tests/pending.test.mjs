@@ -46,6 +46,12 @@ test('a medicine made offline appears in the list, with the stock added to it af
   assert.deepEqual(rows.map((r) => r.name), ['Newmed', 'Para'])
 })
 
+test('a consumable made offline is listed as a consumable, without a required expiry date', () => {
+  const create = item('save_medicine', { name: 'Gloves M', category: 'Gloves', unit: 'Box', kind: 'consumable' }, { localId: 'local:g1' })
+  const row = overlay('medicines', {}, [med], [create]).find((r) => r.name === 'Gloves M')
+  assert.deepEqual([row.kind, row.needs_expiry], ['consumable', false])
+})
+
 test('the page of a medicine made offline is built from the waiting change', () => {
   const create = item('save_medicine', { name: 'Newmed', category: 'Analgesic', unit: 'Tablet', minimum: 2 }, { localId: 'local:m1' })
   const m = overlay('medicine', { code: 'local:m1' }, undefined, [create])
@@ -77,7 +83,7 @@ test('a patient made offline is listed first and found by search', () => {
 
 test('the file of a patient made offline shows the consultation and the treatment that wait', () => {
   const create = item('save_patient', { first_name: 'Awa', sex: 'Female' }, { localId: 'local:p1' })
-  const consult = item('save_consultation', { patient: 'local:p1', practitioner: 'D1', notes: 'Fever', finish: 1, symptoms: ['Fever'], diagnoses: ['Malaria'], prescriptions: [{ medicine: 'Para' }] }, { localId: 'local:c1', meta: { practitioner_name: 'Dr Who' } })
+  const consult = item('save_consultation', { patient: 'local:p1', practitioner: 'D1', notes: 'Fever', finish: 1, symptoms: ['Fever'], diagnoses: ['Malaria'], prescriptions: [{ medicine: 'Para' }], lab_tests: [{ test: 'Urinalysis', note: 'Fasting' }] }, { localId: 'local:c1', meta: { practitioner_name: 'Dr Who' } })
   const treat = item('record_procedure', { patient: 'local:p1', template: 'Dressing', complete: 0, items: [{ medicine: 'Para', qty: 2 }] }, { localId: 'local:t1' })
   const file = overlay('patient', { name: 'local:p1' }, undefined, [create, consult, treat])
   assert.equal(file.patient_name, 'Awa')
@@ -86,6 +92,8 @@ test('the file of a patient made offline shows the consultation and the treatmen
   assert.equal(file.consultations[0].practitioner_name, 'Dr Who')
   assert.deepEqual(file.consultations[0].diagnoses, ['Malaria'])
   assert.equal(file.consultations[0].prescription_count, 1)
+  assert.equal(file.consultations[0].lab_test_count, 1)
+  assert.deepEqual(overlay('consultation', { name: 'local:c1' }, undefined, [consult]).lab_tests, [{ test: 'Urinalysis', note: 'Fasting' }])
   assert.equal(file.procedures[0].state, 'planned')
   assert.equal(file.procedures[0].procedure_template, 'Dressing')
   assert.equal(pendingForPatient([create, consult, treat], 'local:p1').length, 3)
@@ -120,6 +128,8 @@ test('a category made offline is offered in the forms', () => {
   const boot = { user: {}, options: { categories: ['Antibiotic'] } }
   const out = overlay('boot', {}, boot, [item('add_category', { name: 'Antiparasitic' })])
   assert.deepEqual(out.options.categories, ['Antibiotic', 'Antiparasitic'])
+  const both = overlay('boot', {}, boot, [item('add_category', { name: 'Gloves', kind: 'consumable' })])
+  assert.deepEqual([both.options.categories, both.options.consumable_categories], [['Antibiotic'], ['Gloves']])
 })
 
 test('treatment types made offline are listed, and hidden ones follow the filter', () => {
@@ -175,4 +185,18 @@ test('vital signs taken offline appear first in the file, and a cancelled readin
   assert.equal(out.vitals[0].pending, true)
   assert.equal(out.vitals[0].can_cancel, false)
   assert.equal(pendingForPatient([reading, cancel], 'P1').length, 2)
+})
+
+test('the list of laboratory tests shows the ones added and hides the ones deleted while they wait', () => {
+  const list = [{ name: 'Urea', used: 3 }, { name: 'HbA1c', used: 0 }]
+  const changes = [item('add_lab_test', { name: 'Zinc' }), item('add_lab_test', { name: 'urea' }), item('delete_lab_test', { name: 'HbA1c' })]
+  assert.deepEqual(overlay('sky_healthcare.lab.lab_tests', {}, list, changes).map((r) => r.name), ['Urea', 'Zinc'])
+})
+
+test('a requested treatment recorded offline is not proposed again', () => {
+  const waiting = [item('record_procedure', { patient: 'P1', template: 'Dressing', complete: 1, service_request: 'SR-1' })]
+  const file = { name: 'P1', patient_name: 'Ann', treatments_requested: [{ name: 'SR-1' }, { name: 'SR-2' }], procedures: [] }
+  assert.deepEqual(overlay('patient', { name: 'P1' }, file, waiting).treatments_requested, [{ name: 'SR-2' }])
+  const treatments = [{ template: 'Dressing', service_request: 'SR-1', done: false }, { template: 'Injection', service_request: 'SR-2', done: false }]
+  assert.deepEqual(overlay('consultation', { name: 'C1' }, { name: 'C1', treatments }, waiting).treatments.map((x) => x.done), [true, false])
 })

@@ -55,6 +55,7 @@ class TestHospitalStays(IntegrationTestCase):
 		self.assertEqual(file.in_hospital.name, name)
 		self.assertEqual((file.in_hospital.bed, file.in_hospital.ward), ("Bed 1", "Ward H"))
 		self.assertEqual(file.in_hospital.days, 1)
+		self.assertEqual([(b["ward"], b["bed"]) for b in file.in_hospital.beds], [("Ward H", "Bed 1")])
 		self.assertIn(name, [s.name for s in run_as(self.staff, inpatient.in_hospital)])
 		self.assertNotIn(
 			self.beds[0], [b["name"] for w in run_as(self.staff, inpatient.free_beds) for b in w["beds"]]
@@ -64,6 +65,7 @@ class TestHospitalStays(IntegrationTestCase):
 		record.reload()
 		self.assertEqual(record.status, "Discharged")
 		self.assertIsNotNone(record.discharge_datetime)
+		self.assertEqual(str(record.discharge_ordered_date), nowdate())
 		self.assertEqual(result["days"], 1)
 		self.assertEqual(
 			frappe.db.get_value("Healthcare Service Unit", self.beds[0], "occupancy_status"), "Vacant"
@@ -78,6 +80,26 @@ class TestHospitalStays(IntegrationTestCase):
 		# a second discharge (lost answer) changes nothing
 		run_as(self.staff, inpatient.discharge, name=name)
 
+	def test_the_dashboard_shows_the_bed_then_the_day_the_patient_left(self):
+		patient, enc = self.consultation()
+		before = run_as(self.staff, health.care_summary)["hospital"]
+		name = self.admit(enc)
+
+		hospital = run_as(self.staff, health.care_summary)["hospital"]
+		stay = next(s for s in hospital["now"] if s.name == name)
+		self.assertEqual((stay.patient, stay.ward, stay.bed), (patient, "Ward H", "Bed 1"))
+		self.assertEqual(hospital["count"], before["count"] + 1)
+		self.assertEqual((hospital["beds"], hospital["free_beds"]), (2, 1))
+		other = run_as(self.outsider, health.care_summary)["hospital"]
+		self.assertEqual((other["now"], other["left"], other["free_beds"]), ([], [], 1))
+
+		run_as(self.staff, inpatient.discharge, name=name)
+		hospital = run_as(self.staff, health.care_summary)["hospital"]
+		self.assertNotIn(name, [s.name for s in hospital["now"]])
+		self.assertEqual(hospital["left"][0].name, name)
+		self.assertIsNotNone(hospital["left"][0].discharge_datetime)
+		self.assertEqual(hospital["free_beds"], 2)
+
 	def test_days_are_calendar_days_with_one_minimum(self):
 		self.assertEqual(inpatient.stay_days("2026-01-01 23:00", "2026-01-01 23:30"), 1)
 		self.assertEqual(inpatient.stay_days("2026-01-01 23:00", "2026-01-02 08:00"), 1)
@@ -85,9 +107,9 @@ class TestHospitalStays(IntegrationTestCase):
 		self.assertIsNone(inpatient.stay_days(None))
 
 	def test_discharge_is_allowed_with_a_treatment_still_to_do(self):
-		template = frappe.db.get_value("Clinical Procedure Template", {"disabled": 0}, "name")
-		if not template:
-			self.skipTest("no treatment type on this site")
+		template = run_as(self.staff, health.save_procedure_template, template=unique("ZZ Care"), items=[])[
+			"name"
+		]
 		patient = run_as(self.staff, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")["name"]
 		enc = run_as(
 			self.staff, health.save_consultation, patient=patient, notes="x", treatments=[template], finish=1

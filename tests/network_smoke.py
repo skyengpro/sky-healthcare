@@ -92,7 +92,7 @@ check("the network admin opens the admin space", boot["space"] == "network" and 
 check("the roles the admin can give are listed", "Clinic Staff" in boot["roles"])
 for method in ("medicines", "requests", "health.patients"):
 	fails(f"the network admin cannot read {method}", lambda m=method: net.get(m), "403")
-for method, data in (("network.staff", None), ("network.health_centers", None)):
+for method, data in (("network.staff", None), ("network.health_centers", None), ("network.patients", None)):
 	fails(
 		f"center staff cannot call {method}",
 		lambda m=method, d=data: staff.get(m, d),
@@ -111,7 +111,20 @@ if smoke:
 	)
 	smoke = smoke["name"]
 else:
-	smoke = net.post("network.save_health_center", {"center_name": "ZZ Smoke Center"})["name"]
+	smoke = net.post(
+		"network.save_health_center",
+		{
+			"center_name": "ZZ Smoke Center",
+			"region": "Littoral",
+			"town": "Douala",
+			"responsible": "ZZ Manager",
+		},
+	)["name"]
+fails(
+	"a new center needs its region, town and responsible",
+	lambda: net.post("network.save_health_center", {"center_name": f"ZZ Incomplete {tag}"}),
+	"region",
+)
 fails(
 	"two centers cannot share a name",
 	lambda: net.post("network.save_health_center", {"center_name": "ZZ Smoke Center"}),
@@ -149,6 +162,12 @@ fails(
 )
 
 patient = staff.post("health.save_patient", {"first_name": f"ZZ Iso {tag}", "sex": "Female"})["name"]
+found = net.get("network.patients", {"search": f"ZZ Iso {tag}"})
+check(
+	"the patient list names the patient and their center",
+	found["total"] == 1 and (found["rows"][0]["name"], found["rows"][0]["center"]) == (patient, home),
+)
+fails("the network admin cannot open the file", lambda: net.get("health.patient", {"name": patient}), "403")
 moved = net.post("network.save_staff", {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke})
 check(
 	"the transfer is recorded", moved["moved"] is True and moved["roles"] == ["Clinic Staff", "Clinic Admin"]

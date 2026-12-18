@@ -39,9 +39,9 @@ p.on('request', async (req) => {
 })
 const t0 = Date.now()
 await clickText(p, 'Dashboard', 'a'); await sleep(300)
-await clickText(p, 'Medicines', 'a')
+await clickText(p, 'Medicines / consumables', 'a')
 await p.waitForSelector('::-p-text(Inventory)', { timeout: 20000 }).catch(() => {})
-await p.waitForFunction(() => document.body.innerText.includes('medicines on your list'), { timeout: 20000 })
+await p.waitForFunction(() => document.body.innerText.includes('products on your list'), { timeout: 20000 })
 const took = Date.now() - t0
 check('slow: the list shows from the device without waiting for the server', took < 6500, `${took} ms`)
 await p.setRequestInterception(false)
@@ -87,7 +87,7 @@ check('offline: marking it as done changes the waiting treatment, no extra chang
 await sleep(2000)
 
 // a medicine made offline, with stock added to it
-await clickText(p, 'Medicines', 'a'); await sleep(700)
+await clickText(p, 'Medicines / consumables', 'a'); await sleep(700)
 await clickText(p, 'New medicine', 'button', 'main'); await sleep(500)
 await fillLabel(p, 'Medicine name', MED)
 await clickText(p, 'Choose…'); await sleep(250); await clickText(p, 'Analgesic', 'button|a|li|div'); await sleep(250)
@@ -101,7 +101,7 @@ check('offline: the new medicine shows its stock', (await flat()).includes('IN S
 check('offline: its history shows the stock that was added', (await flat()).includes('Received') && (await flat()).includes('25'))
 
 // stock added to an existing medicine
-await clickText(p, 'Medicines', 'a'); await sleep(700)
+await clickText(p, 'Medicines / consumables', 'a'); await sleep(700)
 const search = await p.waitForSelector('input[placeholder^="Search"]'); await search.type(existing.name); await sleep(600)
 await sleep(4000)
 await clickText(p, 'Stock', 'button', 'main'); await sleep(700)
@@ -135,7 +135,7 @@ check('server: the treatment exists once and is done', file.procedures.length ==
 // ============================================================ B. a change the server refuses
 const GONE = 'ZZ Gone ' + rand()
 await server.call('save_medicine', { name: GONE, category: 'Analgesic', unit: 'Tablet', minimum: 1, client_id: 'e2e-' + rand() + rand() })
-await clickText(p, 'Medicines', 'a'); await sleep(1500) // the list now holds the medicine, offline too
+await clickText(p, 'Medicines / consumables', 'a'); await sleep(1500) // the list now holds the medicine, offline too
 await p.setOfflineMode(true); await sleep(1500)
 const s2 = await p.waitForSelector('input[placeholder^="Search"]'); await s2.click({ clickCount: 3 }); await s2.type(GONE); await sleep(600)
 await clickText(p, 'Stock', 'button', 'main'); await sleep(700)
@@ -157,7 +157,7 @@ check('refused: discarding removes it', (await outbox()).length === 0)
 
 // ============================================================ C. the server answers with an error
 await p.keyboard.press('Escape'); await sleep(400)
-await clickText(p, 'Medicines', 'a'); await sleep(800)
+await clickText(p, 'Medicines / consumables', 'a'); await sleep(800)
 const s3 = await p.waitForSelector('input[placeholder^="Search"]'); await s3.click(); await p.keyboard.down('Control'); await p.keyboard.press('KeyA'); await p.keyboard.up('Control'); await p.keyboard.press('Backspace'); await s3.type(existing.name); await sleep(600)
 await p.setOfflineMode(true); await sleep(1500)
 await sleep(3000)

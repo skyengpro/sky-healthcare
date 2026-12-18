@@ -8,8 +8,8 @@
     :label="label"
     :required="required"
     :error="error"
-    :placeholder="t('Search a medicine…')"
-    :empty-text="t('No medicine found')"
+    :placeholder="t(words.search)"
+    :empty-text="t(words.none)"
     :loading="loading"
     open-on-focus
     variant="outline"
@@ -31,23 +31,26 @@ import { Combobox, FormControl } from 'frappe-ui'
 import { get } from '@/api'
 import { t } from '@/i18n'
 import { num } from '@/format'
+import { kindOf, WORDS } from '@/kinds'
 import { ui } from '@/ui'
 
 // the rows of a table load together: they share one call
 let loading_ = null
 const fetchMedicines = () => (loading_ ||= get('medicines').finally(() => (loading_ = null)))
 
-const props = defineProps({ modelValue: String, label: String, required: Boolean, error: String, size: { type: String, default: 'lg' } })
+const props = defineProps({ modelValue: String, label: String, required: Boolean, error: String, size: { type: String, default: 'lg' },
+  kind: { type: String, default: null } }) // only medicines or only consumables; both when left out
 const emit = defineEmits(['update:modelValue', 'select'])
 const meds = ref([])
 const loading = ref(false)
 const loaded = ref(false)
 
+const words = computed(() => WORDS[props.kind || 'any'])
 const options = computed(() =>
-  meds.value.map((m) => ({
+  meds.value.filter((m) => !props.kind || kindOf(m) === props.kind).map((m) => ({
     label: m.name,
     value: m.code,
-    description: [m.strength, m.form].filter(Boolean).join(' · '),
+    description: [!props.kind && kindOf(m) === 'consumable' && t('Consumable'), m.strength, m.form].filter(Boolean).join(' · '),
     stock: m.stock,
     unit: m.unit,
   })),

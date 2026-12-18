@@ -33,6 +33,7 @@ async function run(session) {
     session.health && (() => get(H('practitioners'))),
     session.health && (() => get(H('procedure_templates'))),
     session.health && (() => get(H('procedure_templates'), { include_disabled: 1 })),
+    session.health && (() => get('sky_healthcare.lab.lab_tests')),
     session.health && (() => get(H('suggestions'), { kind: 'symptoms' })),
     session.health && (() => get(H('suggestions'), { kind: 'diagnoses' })),
   ].filter(Boolean)

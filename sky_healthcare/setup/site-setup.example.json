@@ -13,7 +13,14 @@
 		"email": "it@example.cm",
 		"full_name": "IT Administrator"
 	},
-	"centers": ["Centre de Santé Annexe"],
+	"centers": [
+		{
+			"name": "Centre de Santé Annexe",
+			"region": "Littoral",
+			"town": "Douala",
+			"responsible": "Head of the Annex"
+		}
+	],
 	"users": [
 		{ "email": "network@example.cm", "full_name": "Network Administrator", "role": "network", "language": "fr" },
 		{ "email": "manager@example.cm", "full_name": "Clinic Manager", "role": "admin", "language": "fr" },

@@ -16,8 +16,9 @@
           <span v-for="d in c.diagnoses" :key="'d' + d" class="rounded-full bg-info-soft px-2.5 py-0.5 text-[12px] font-medium text-info">{{ d }}</span>
         </div>
         <p v-if="c.encounter_comment" class="mt-2 line-clamp-2 font-display text-[15px] italic leading-snug text-ink-soft">“{{ c.encounter_comment }}”</p>
-        <p v-if="c.prescription_count || c.treatment_count" class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-mute">
+        <p v-if="c.prescription_count || c.lab_test_count || c.treatment_count" class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-mute">
           <span v-if="c.prescription_count" class="inline-flex items-center gap-1"><span class="lucide-pill size-3.5" />{{ t('{0} medicine(s) prescribed', c.prescription_count) }}</span>
+          <span v-if="c.lab_test_count" class="inline-flex items-center gap-1"><span class="lucide-flask-conical size-3.5" />{{ t('{0} laboratory test(s) asked', c.lab_test_count) }}</span>
           <span v-if="c.treatment_count" class="inline-flex items-center gap-1"><span class="lucide-stethoscope size-3.5" />{{ t('{0} treatment(s) asked', c.treatment_count) }}</span>
         </p>
       </div>

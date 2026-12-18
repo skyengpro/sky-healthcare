@@ -26,7 +26,7 @@
         </div>
       </div>
 
-      <MedicineRows v-if="form.template" v-model="form.items" :label="t('Medicines used')" :hint="t('Change the quantities if needed')" />
+      <MedicineRows v-if="form.template" v-model="form.items" :label="t('Medicines and consumables used')" :hint="t('Change the quantities if needed')" />
 
       <div class="grid grid-cols-2 items-end gap-3 sm:gap-4">
         <!-- done now: it happens today, the date cannot be changed. Planned: pick the day. -->

@@ -2,12 +2,33 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+# asked when a center is created; a center made before these fields keeps them empty until someone fills them
+DETAILS = {
+	"region": "Please enter the region of the center",
+	"town": "Please enter the town of the center",
+	"responsible": "Please enter the person responsible for the center",
+}
+
 
 class HealthCenter(Document):
 	def validate(self):
 		self.center_name = " ".join((self.center_name or "").split())
+		self._check_details()
 		if self.warehouse:
 			self._check_warehouse()
+
+	def _check_details(self):
+		"""Region, town and responsible are required on a new center and cannot be emptied later.
+
+		The install and the setup file create centers nobody has described yet: they set `flags.details_later`.
+		"""
+		before = self.get_doc_before_save()
+		for field, message in DETAILS.items():
+			self.set(field, " ".join((self.get(field) or "").split()))
+			if self.get(field) or self.flags.details_later:
+				continue
+			if self.is_new() or (before and before.get(field)):
+				frappe.throw(_(message), frappe.MandatoryError)
 
 	def before_insert(self):
 		if not self.warehouse:

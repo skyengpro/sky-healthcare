@@ -11,7 +11,6 @@ without a password in the config get a generated one, printed once at the end.
 """
 
 import json
-import secrets
 from pathlib import Path
 
 import frappe
@@ -104,7 +103,7 @@ def _setup_wizard(company, admin_user, report):
 		args.update(
 			full_name=admin_user["full_name"],
 			email=admin_user["email"],
-			password=admin_user.get("password") or _password(),
+			password=admin_user.get("password") or install.random_password(),
 		)
 		report["users"].append(
 			{
@@ -179,19 +178,28 @@ def _first_center():
 	return frappe.db.get_value("Health Center", {}, "name", order_by="creation asc")
 
 
-def _centers(names, report):
-	"""Extra centers, each with its own medical store. The first center comes from the install."""
+def _centers(rows, report):
+	"""Extra centers, each with its own medical store. The first center comes from the install.
+
+	A row is {name, region, town, responsible}, or only a name: the details are then filled in later in the app.
+	"""
 	added = []
-	for n in names:
-		if not frappe.db.exists("Health Center", n):
-			frappe.get_doc(
-				{"doctype": "Health Center", "center_name": n, "company": install.default_company()}
-			).insert(ignore_permissions=True)
-			added.append(n)
-	if names:
-		report["steps"].append(
-			f"health centers ({len(added)} added, {len(names) - len(added)} already there)"
-		)
+	for row in rows:
+		row = {"name": row} if isinstance(row, str) else row
+		if not frappe.db.exists("Health Center", row["name"]):
+			doc = frappe.get_doc(
+				{
+					"doctype": "Health Center",
+					"center_name": row["name"],
+					"company": install.default_company(),
+					**{k: row.get(k) for k in ("region", "town", "responsible", "phone", "address")},
+				}
+			)
+			doc.flags.details_later = True
+			doc.insert(ignore_permissions=True)
+			added.append(row["name"])
+	if rows:
+		report["steps"].append(f"health centers ({len(added)} added, {len(rows) - len(added)} already there)")
 
 
 # "staff" is the setup files' word from before the roles were split: it still means nurse and stock manager.
@@ -218,7 +226,7 @@ def _user(u):
 
 	email = u["email"].strip().lower()
 	new = not frappe.db.exists("User", email)
-	password = u.get("password") or (_password() if new else None)
+	password = u.get("password") or (install.random_password() if new else None)
 	if u.get("role") == "network":
 		role = centers.NETWORK_ADMIN
 		_network_admin(email, u["full_name"], password)
@@ -241,10 +249,12 @@ def _medicines(rows, report):
 		code = frappe.db.get_value("Item", {"item_name": m["name"]}, "name")
 		if not code:
 			stock = m.get("stock") or {}
+			kind = m.get("kind", "medicine")
 			code = save_medicine(
 				name=m["name"],
-				category=m.get("category", "Other Medicine"),
-				unit=m.get("unit", "Tablet"),
+				kind=kind,
+				category=m.get("category", "Other Consumable" if kind == "consumable" else "Other Medicine"),
+				unit=m.get("unit", "Nos" if kind == "consumable" else "Tablet"),
 				form=m.get("form"),
 				strength=m.get("strength"),
 				minimum=m.get("minimum", 0),
@@ -316,11 +326,6 @@ def _read_config(path):
 		if p.is_file():
 			return json.loads(p.read_text())
 	frappe.throw(_("Config file not found: {0}").format(path))
-
-
-def _password():
-	# letters, digits and a symbol, so it passes Frappe's password strength check
-	return secrets.token_urlsafe(10) + "-7a"
 
 
 def _print(report):

@@ -5,6 +5,7 @@ from frappe.utils import add_days, nowdate
 
 from sky_healthcare import api, centers, health, network
 from sky_healthcare.tests.utils import (
+	CENTER_DETAILS,
 	ensure_stock_adjustment_account,
 	make_center,
 	make_medicine,
@@ -249,12 +250,63 @@ class TestNetworkAdministration(IntegrationTestCase):
 		manager = make_staff("Clinic Admin", center=self.first)
 		for fn, kwargs in (
 			(network.staff, {}),
+			(network.patients, {}),
 			(network.health_centers, {}),
 			(network.save_health_center, {"center_name": unique("ZZ Center")}),
 			(network.save_staff, {"email": "x@example.com", "full_name": "X", "center": self.first}),
 		):
 			with self.subTest(fn.__name__), self.assertRaises(frappe.PermissionError):
 				run_as(manager, fn, **kwargs)
+
+	def test_the_patient_list_covers_every_center_sorted_by_center(self):
+		tag = frappe.generate_hash(length=8)
+		made = {}
+		for center in (self.first, self.second):
+			nurse = make_staff(center=center)
+			for letter in ("B", "A"):
+				patient = run_as(
+					nurse,
+					health.save_patient,
+					first_name=f"ZZ {tag} {letter}",
+					sex="Female",
+					mobile="677 12 34 56",
+				)["name"]
+				made.setdefault(center, []).insert(0, patient)
+		by_center = sorted(made, key=str.lower)
+		expected = [p for center in by_center for p in made[center]]
+
+		page = run_as(self.admin, network.patients, search=tag)
+		self.assertEqual([p.name for p in page["rows"]], expected)
+		self.assertEqual([p.center for p in page["rows"]], [c for c in by_center for _ in range(2)])
+		self.assertEqual(page["total"], 4)
+
+		second_page = run_as(self.admin, network.patients, search=tag, start=3, limit=3)
+		self.assertEqual(([p.name for p in second_page["rows"]], second_page["total"]), (expected[3:], 4))
+
+		one = run_as(self.admin, network.patients, search=tag, center=self.first)
+		self.assertEqual([p.name for p in one["rows"]], made[self.first])
+		phone = run_as(self.admin, network.patients, search="67712 3456", center=self.first)
+		self.assertEqual([p.name for p in phone["rows"]], made[self.first])
+
+	def test_the_patient_list_holds_nothing_medical(self):
+		nurse = make_staff(center=self.first)
+		patient = run_as(nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")["name"]
+
+		rows = run_as(self.admin, network.patients, center=self.first, limit=1)["rows"]
+		self.assertEqual(
+			set(rows[0]),
+			{"name", "patient_name", "sex", "age", "mobile", "creation", "center", "center_name"},
+		)
+		with self.assertRaises(frappe.PermissionError):
+			run_as(self.admin, health.patient, patient)
+
+	def test_a_page_of_patients_is_limited(self):
+		nurse = make_staff(center=self.first)
+		run_as(nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")
+		for limit in (0, -5, "x"):
+			with self.subTest(limit):
+				rows = run_as(self.admin, network.patients, center=self.first, start=-1, limit=limit)["rows"]
+				self.assertEqual(len(rows), 1)
 
 	def test_a_user_without_a_center_is_blocked(self):
 		email = make_staff(center=self.first)
@@ -318,6 +370,32 @@ class TestNetworkAdministration(IntegrationTestCase):
 		other = make_network_admin()
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot also work in a center"):
 			run_as(self.admin, network.save_staff, email=other, full_name="X", center=self.first)
+
+	def test_a_new_center_needs_its_region_town_and_responsible(self):
+		for field in CENTER_DETAILS:
+			for value in (None, "  "):
+				details = {**CENTER_DETAILS, field: value}
+				with self.subTest(field, value=value), self.assertRaises(frappe.MandatoryError):
+					run_as(self.admin, network.save_health_center, center_name=unique("ZZ Center"), **details)
+
+		center = make_center()
+		run_as(self.admin, network.save_health_center, center_name=center, name=center, town="Yaounde")
+		saved = frappe.db.get_value("Health Center", center, list(CENTER_DETAILS), as_dict=True)
+		self.assertEqual(saved, {**CENTER_DETAILS, "town": "Yaounde"})
+		with self.assertRaises(frappe.MandatoryError):
+			run_as(self.admin, network.save_health_center, center_name=center, name=center, town="")
+
+	def test_a_center_made_before_the_details_can_still_be_edited(self):
+		center = make_center()
+		frappe.db.set_value("Health Center", center, dict.fromkeys(CENTER_DETAILS))
+		run_as(self.admin, network.save_health_center, center_name=center, name=center, phone="677000000")
+		self.assertEqual(frappe.db.get_value("Health Center", center, "phone"), "677000000")
+
+	def test_a_person_needs_a_center(self):
+		email = f"{frappe.generate_hash(length=10)}@example.com"
+		with self.assertRaisesRegex(frappe.ValidationError, "open health center"):
+			run_as(self.admin, network.save_staff, email=email, full_name="No Center", center="")
+		self.assertFalse(frappe.db.exists("User", email))
 
 	def test_a_center_is_never_deleted(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "cannot be deleted"):

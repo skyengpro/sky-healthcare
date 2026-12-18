@@ -1,11 +1,20 @@
 <template>
   <div>
-    <PageHeader :eyebrow="t('Inventory')" :title="t('Medicines')" :subtitle="rows ? t('{0} medicines on your list', rows.length) : ''">
+    <PageHeader :eyebrow="t('Inventory')" :title="t('Medicines / consumables')" :subtitle="rows ? t('{0} products on your list', rows.length) : ''">
       <template #actions>
-        <Btn icon="lucide-package-plus" :label="t('Add stock')" @click="openAddStock()" />
+        <Btn icon="lucide-package-plus" :label="t('Add stock')" @click="openAddStock(null, kind || 'medicine')" />
+        <Btn icon="lucide-package" :label="t('New consumable')" @click="openMedicine(null, 'consumable')" />
         <Btn variant="primary" icon="lucide-plus" :label="t('New medicine')" @click="openMedicine()" />
       </template>
     </PageHeader>
+
+    <div class="mb-4 inline-flex max-w-full rounded-full border border-line bg-card p-1 shadow-card" role="group" :aria-label="t('Type')">
+      <button v-for="k in kinds" :key="k.value" type="button" class="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[13px] font-medium transition"
+        :class="kind === k.value ? 'bg-ink text-on-ink' : 'text-ink-soft hover:text-ink'" :aria-pressed="kind === k.value" @click="chooseKind(k.value)">
+        <span v-if="k.icon" :class="k.icon" class="size-4 max-sm:hidden" />{{ t(k.label) }}
+        <span class="tabular" :class="kind === k.value ? 'text-on-ink/60' : 'text-ink-faint'">{{ k.count }}</span>
+      </button>
+    </div>
 
     <div class="mb-4 flex flex-col gap-2.5 lg:flex-row lg:items-center">
       <label class="relative block flex-1">
@@ -33,9 +42,9 @@
       <div v-for="i in 6" :key="i" class="h-[72px] animate-pulse" />
     </div>
     <div v-else-if="!filtered.length" class="surface">
-      <EmptyState icon="lucide-pill" :title="search || status !== 'all' || category || expiryBefore ? t('No medicine matches') : t('No medicines yet')"
-        :text="search || status !== 'all' ? t('Try another search or filter.') : t('Add your first medicine to start tracking stock.')">
-        <Btn v-if="!search && status === 'all'" variant="primary" icon="lucide-plus" :label="t('New medicine')" @click="openMedicine()" />
+      <EmptyState :icon="kind === 'consumable' ? 'lucide-package' : 'lucide-pill'" :title="narrowed ? t('Nothing matches') : kind === 'consumable' ? t('No consumables yet') : t('No medicines yet')"
+        :text="narrowed ? t('Try another search or filter.') : kind === 'consumable' ? t('Add your first consumable to start tracking stock.') : t('Add your first medicine to start tracking stock.')">
+        <Btn v-if="!narrowed" variant="primary" icon="lucide-plus" :label="t(WORDS[kind || 'medicine'].new)" @click="openMedicine(null, kind || 'medicine')" />
       </EmptyState>
     </div>
     <template v-else>
@@ -44,7 +53,7 @@
         <table class="w-full text-left">
           <thead>
             <tr class="border-b border-line text-[12px] font-medium text-ink-mute">
-              <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Medicine') }}</th>
+              <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Name') }}</th>
               <th class="px-3 py-3.5 font-medium">{{ t('In stock') }}</th>
               <th class="px-3 py-3.5 font-medium">{{ t('Nearest expiry') }}</th>
               <th class="hidden px-3 py-3.5 font-medium xl:table-cell">{{ t('Location') }}</th>
@@ -72,7 +81,7 @@
               </td>
               <td class="px-3 py-4"><StatusBadge :status="m.status" /></td>
               <td class="py-4 pl-3 pr-6">
-                <Btn size="sm" icon="lucide-plus" :label="t('Stock')" @click.stop="openAddStock(m.code)" />
+                <Btn size="sm" icon="lucide-plus" :label="t('Stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
               </td>
             </tr>
           </tbody>
@@ -101,7 +110,7 @@
           </div>
           <div class="mt-3.5 flex items-center justify-between gap-3 border-t border-line/70 pt-3">
             <span class="truncate text-[12px] text-ink-mute">{{ m.location || '' }}</span>
-            <Btn size="sm" icon="lucide-plus" :label="t('Add stock')" @click.stop="openAddStock(m.code)" />
+            <Btn size="sm" icon="lucide-plus" :label="t('Add stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
           </div>
         </li>
       </ul>
@@ -127,6 +136,7 @@ import { get } from '@/api'
 import { t } from '@/i18n'
 import { num } from '@/format'
 import { session } from '@/session'
+import { kindOf, KINDS, OPTIONS, WORDS } from '@/kinds'
 import { ui, openAddStock, openMedicine } from '@/ui'
 
 const route = useRoute()
@@ -134,6 +144,7 @@ const router = useRouter()
 const rows = ref(null)
 const search = ref(route.query.q || '')
 const status = ref(route.query.status || 'all')
+const kind = ref(OPTIONS[route.query.kind] ? route.query.kind : '')
 const category = ref(route.query.category || '')
 const expiryBefore = ref(route.query.before || '')
 
@@ -147,8 +158,17 @@ const statuses = [
 ]
 const categoryOptions = computed(() => [
   { label: t('All categories'), value: '' },
-  ...session.options.categories.map((c) => ({ label: t(c), value: c })),
+  ...KINDS.filter((k) => !kind.value || k.value === kind.value)
+    .flatMap((k) => session.options[OPTIONS[k.value].categories] || []).map((c) => ({ label: t(c), value: c })),
 ])
+const ofKind = (k) => (rows.value || []).filter((m) => !k || kindOf(m) === k)
+const kinds = computed(() => [{ value: '', label: 'All', count: ofKind('').length },
+  ...KINDS.map((k) => ({ value: k.value, label: k.plural, icon: k.icon, count: ofKind(k.value).length }))])
+function chooseKind(k) {
+  kind.value = k
+  if (!categoryOptions.value.some((c) => c.value === category.value)) category.value = '' // a category of the other kind
+}
+const narrowed = computed(() => !!(search.value || status.value !== 'all' || category.value || expiryBefore.value))
 
 const match = (m, s) =>
   s === 'all' ? true : s === 'ok' ? m.status === 'ok' : s === 'low' ? m.is_low || m.is_out : s === 'out' ? m.is_out :
@@ -156,7 +176,7 @@ const match = (m, s) =>
 
 const base = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return (rows.value || []).filter((m) =>
+  return ofKind(kind.value).filter((m) =>
     (!q || m.name.toLowerCase().includes(q) || m.code.toLowerCase().includes(q)) &&
     (!category.value || m.category === category.value) &&
     (!expiryBefore.value || (m.nearest_expiry && m.nearest_expiry <= expiryBefore.value)))
@@ -166,9 +186,9 @@ const paged = usePaged(filtered, 12)
 const counts = computed(() => Object.fromEntries(statuses.map((s) => [s.value, base.value.filter((m) => match(m, s.value)).length])))
 const open = (m) => router.push({ name: 'medicine', params: { code: m.code } })
 
-watch([search, status, category, expiryBefore], () => {
+watch([search, status, kind, category, expiryBefore], () => {
   router.replace({ query: { ...(search.value && { q: search.value }), ...(status.value !== 'all' && { status: status.value }),
-    ...(category.value && { category: category.value }), ...(expiryBefore.value && { before: expiryBefore.value }) } })
+    ...(kind.value && { kind: kind.value }), ...(category.value && { category: category.value }), ...(expiryBefore.value && { before: expiryBefore.value }) } })
 })
 
 async function load() {
