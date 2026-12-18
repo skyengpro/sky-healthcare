@@ -38,8 +38,8 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
   - `Clinic Admin`: approves requests, never their own; manages the medicine list. Sees patient names only to
     choose a patient's doctor.
 
-  `Health Network Admin` uses the admin space only: it sees the list of every center's patients (name, sex, age,
-  phone), never their files, the stock or the requests. None needs the ERPNext desk. What each role may do is one
+  `Health Network Admin` uses the admin space only: it sees the list of every center's patients (name, center,
+  registration date), never their details or files, the stock or the requests. None needs the ERPNext desk. What each role may do is one
   table in `sky_healthcare/rbac.py`. The API checks it, then does the work on the user's behalf, and every record
   keeps the real user. Full list: [docs/default_install_configuration.md](docs/default_install_configuration.md#roles).
 - **Centers:** a `Health Center` has its own warehouse, beds and staff. Every record is stamped with the center

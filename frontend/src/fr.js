@@ -870,7 +870,7 @@ export default {
   "Person": "Personne",
   "Last seen": "Dernière connexion",
   "Registered": "Enregistré le",
-  "Every patient registered in the network, sorted by center. Their medical files stay with their center.": "Tous les patients enregistrés dans le réseau, classés par centre. Leur dossier médical reste dans leur centre.",
+  "Every patient registered in the network, sorted by center. Their details and medical files stay with their center.": "Tous les patients enregistrés dans le réseau, classés par centre. Leurs coordonnées et leur dossier médical restent dans leur centre.",
   "The patients registered by the centers appear here.": "Les patients enregistrés par les centres apparaissent ici.",
   "The list could not be loaded": "La liste n’a pas pu être chargée",
   "In service": "En service",

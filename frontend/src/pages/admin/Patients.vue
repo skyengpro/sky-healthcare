@@ -1,12 +1,12 @@
 <template>
   <div>
     <PageHeader :eyebrow="t('Administration')" :title="t('Patients')"
-      :subtitle="t('Every patient registered in the network, sorted by center. Their medical files stay with their center.')" />
+      :subtitle="t('Every patient registered in the network, sorted by center. Their details and medical files stay with their center.')" />
 
     <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
       <label class="relative block flex-1">
         <span class="lucide-search pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-ink-mute" />
-        <input v-model="search" type="search" :placeholder="t('Search by name or phone…')" :aria-label="t('Search by name or phone…')"
+        <input v-model="search" type="search" :placeholder="t('Search by name…')" :aria-label="t('Search by name…')"
           class="h-11 w-full rounded-full border border-line bg-card pl-11 pr-4 text-[14px] text-ink shadow-card outline-none transition placeholder:text-ink-faint focus:border-apo-mid focus:ring-4 focus:ring-apo/10" />
       </label>
       <div class="sm:w-64">
@@ -23,7 +23,7 @@
     <div v-else-if="!rows" class="surface divide-y divide-line"><div v-for="i in 5" :key="i" class="h-[68px] animate-pulse" /></div>
     <div v-else-if="!rows.length" class="surface">
       <EmptyState icon="lucide-users-round" :title="search ? t('No patient matches') : t('No patients yet')"
-        :text="search ? t('Try another name or phone number.') : t('The patients registered by the centers appear here.')" />
+        :text="search ? t('Try another name.') : t('The patients registered by the centers appear here.')" />
     </div>
     <template v-else>
       <!-- desktop table -->
@@ -32,14 +32,13 @@
           <thead>
             <tr class="border-b border-line text-[12px] text-ink-mute">
               <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Patient') }}</th>
-              <th class="px-3 py-3.5 font-medium">{{ t('Phone') }}</th>
               <th class="px-3 py-3.5 font-medium">{{ t('Registered') }}</th>
               <th class="py-3.5 pl-3 pr-6 font-medium">{{ t('Health center') }}</th>
             </tr>
           </thead>
           <tbody v-for="g in groups" :key="g.center || ''" class="border-b border-line/70 last:border-0">
             <tr class="bg-paper">
-              <th colspan="4" scope="rowgroup" class="px-6 py-2.5 text-[13px] font-semibold text-ink">
+              <th colspan="3" scope="rowgroup" class="px-6 py-2.5 text-[13px] font-semibold text-ink">
                 <span class="flex items-center gap-2"><span class="lucide-hospital size-4 text-ink-mute" />{{ g.label }}</span>
               </th>
             </tr>
@@ -47,13 +46,9 @@
               <td class="py-3.5 pl-6 pr-3">
                 <div class="flex items-center gap-3">
                   <Initials :name="p.patient_name" />
-                  <div class="min-w-0">
-                    <div class="text-[14.5px] font-semibold text-ink">{{ p.patient_name }}</div>
-                    <div class="mt-0.5 text-[12.5px] text-ink-mute">{{ patientMeta(p) }}</div>
-                  </div>
+                  <div class="min-w-0 text-[14.5px] font-semibold text-ink">{{ p.patient_name }}</div>
                 </div>
               </td>
-              <td class="whitespace-nowrap px-3 py-3.5 text-[13.5px] text-ink-soft tabular">{{ p.mobile || '—' }}</td>
               <td class="whitespace-nowrap px-3 py-3.5 text-[13.5px] text-ink-soft">{{ date(p.creation) }}</td>
               <td class="py-3.5 pl-3 pr-6 text-[13.5px] text-ink-soft">{{ g.label }}</td>
             </tr>
@@ -70,7 +65,7 @@
               <Initials :name="p.patient_name" />
               <div class="min-w-0 flex-1">
                 <div class="truncate text-[15px] font-semibold text-ink">{{ p.patient_name }}</div>
-                <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ [patientMeta(p), p.mobile].filter(Boolean).join(' · ') }}</div>
+                <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ t('Registered') }} {{ date(p.creation) }}</div>
               </div>
             </li>
           </ul>
@@ -91,7 +86,6 @@ import Initials from '@/components/Initials.vue'
 import Pager from '@/components/Pager.vue'
 import { get } from '@/api'
 import { N } from '@/admin'
-import { patientMeta } from '@/care'
 import { date } from '@/format'
 import { t } from '@/i18n'
 

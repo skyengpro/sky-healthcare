@@ -167,24 +167,23 @@ def patients(
 ):
 	"""One page of the active patients of every center, sorted by center then by name.
 
-	Only who they are and how to reach them. Nothing medical (blood group, allergies, hospital stay,
-	treatments) is returned: a patient's file stays with the staff of their center.
+	The list only: name, center and day of registration. The network administrator never reads a
+	patient's data (phone, date of birth, sex, medical file), and cannot search by it: the file stays with
+	the staff of the patient's center.
 	"""
 	health._require_health()
 	search = (search or "").strip()
 	values = {
 		"center": center or None,
 		"name": f"%{search}%" if search else None,
-		"phone": f"%{''.join(search.split())}%",
 		"start": max(cint(start), 0),
 		"limit": min(max(cint(limit), 1), MAX_PAGE),
 	}
 	rows = frappe.db.sql(
-		"""select p.name, p.patient_name, p.sex, p.dob, p.mobile, p.creation,
-			p.custom_health_center as center, hc.center_name
+		"""select p.name, p.patient_name, p.creation, p.custom_health_center as center, hc.center_name
 		from `tabPatient` p left join `tabHealth Center` hc on hc.name = p.custom_health_center
 		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
-			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)
+			and (%(name)s is null or p.patient_name like %(name)s)
 		order by hc.center_name is null, hc.center_name, p.patient_name, p.name
 		limit %(limit)s offset %(start)s""",
 		values,
@@ -194,11 +193,9 @@ def patients(
 	total = frappe.db.sql(
 		"""select count(*) from `tabPatient` p
 		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
-			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)""",
+			and (%(name)s is null or p.patient_name like %(name)s)""",
 		values,
 	)[0][0]
-	for r in rows:
-		r.age = health._age(r.pop("dob"))
 	return {"rows": rows, "total": total}
 
 

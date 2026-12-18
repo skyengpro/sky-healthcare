@@ -286,18 +286,18 @@ class TestNetworkAdministration(IntegrationTestCase):
 
 		one = run_as(self.admin, network.patients, search=tag, center=self.first)
 		self.assertEqual([p.name for p in one["rows"]], made[self.first])
+		# a phone number is the patient's data: it finds nobody
 		phone = run_as(self.admin, network.patients, search="67712 3456", center=self.first)
-		self.assertEqual([p.name for p in phone["rows"]], made[self.first])
+		self.assertEqual(phone["rows"], [])
 
-	def test_the_patient_list_holds_nothing_medical(self):
+	def test_the_patient_list_holds_no_patient_data(self):
 		nurse = make_staff(center=self.first)
-		patient = run_as(nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")["name"]
+		patient = run_as(
+			nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male", mobile="677 00 00 00"
+		)["name"]
 
 		rows = run_as(self.admin, network.patients, center=self.first, limit=1)["rows"]
-		self.assertEqual(
-			set(rows[0]),
-			{"name", "patient_name", "sex", "age", "mobile", "creation", "center", "center_name"},
-		)
+		self.assertEqual(set(rows[0]), {"name", "patient_name", "creation", "center", "center_name"})
 		with self.assertRaises(frappe.PermissionError):
 			run_as(self.admin, health.patient, patient)
 

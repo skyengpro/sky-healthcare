@@ -33,6 +33,9 @@ The work is split into nine phases (0 to 8). Each phase has its own analysis, th
 | D12 | Q4: System Manager and patient files | Only in the Desk. In the app a System Manager has no center capability |
 | D13 | Q5: issues that need no approval | None. Every give-out waits for approval |
 | D14 | Q6: what is personal information | Name, date of birth, phone, address, allergies, medical history, and every clinical record |
+| D15 | What does the Health Network Admin see of patients? (2026-12-18, after the browser tests) | The list only: name, center and day of registration, to know who is registered where. No phone, date of birth, sex or file, and no search by phone. Every patient endpoint answers 403 |
+| D16 | The Clinic Admin and patient names (D1 and D11) | The "Patient doctors" page shows the name of each patient of the center and their assigned doctor, nothing else, so the Clinic Admin can choose a doctor (D11). It is the one exception to D1 |
+| D17 | Purchase request made by a Clinic Admin (D10) | Decided by a Doctor, a Stock Manager or another Clinic Admin of the center, never by the person who asked |
 
 ## 1. What the system does today
 
@@ -114,7 +117,7 @@ This is the target of Phases 1 to 3. A capability is one thing a person may do. 
 | `patient.read`: list, file, consultations, treatments, vitals, stays, names in stock history | ✓ | ✓ | | | |
 | `patient.create` | ✓ | ✓ | | | |
 | `patient.edit`: identity, phone, allergies, medical history, assigned doctor only (D11) | ✓ | | | | |
-| `patient.assign`: change the assigned doctor (a doctor only for their own patients) | ✓ | | | ✓ | |
+| `patient.assign`: change the assigned doctor (a doctor only for their own patients). Shows patient names and doctors, nothing else (D16) | ✓ | | | ✓ | |
 | `consultation.write`: diagnosis, prescription, treatments asked | ✓ | | | | |
 | `vitals.write` | ✓ | ✓ | | | |
 | `treatment.record`: record, finish, cancel (moves stock) | ✓ | ✓ | | | |
@@ -128,9 +131,9 @@ This is the target of Phases 1 to 3. A capability is one thing a person may do. 
 | `issue.request`: ask to give out stock (D10) | | | ✓ | | |
 | `issue.approve`: approve or reject, never one's own (D3) | | | | ✓ | |
 | `purchase.request`: ask for medicines to be ordered | ✓ | ✓ | ✓ | ✓ | |
-| `purchase.decide`: never one's own (D10) | | | | ✓ | |
+| `purchase.decide`: never one's own, including another Clinic Admin's request (D10, D17) | | | | ✓ | |
 | `purchase.decide_admin_request`: a request made by a Clinic Admin | ✓ | | ✓ | | |
-| `network.*`: centers, wards, beds, staff and their roles (D4) | | | | | ✓ |
+| `network.*`: centers, wards, beds, staff and their roles (D4), and the list of patients by center without their data (D15) | | | | | ✓ |
 
 The table is written in code in `sky_healthcare/rbac.py`, and `tests/test_rbac.py` checks it against the decisions above.
 
@@ -401,7 +404,7 @@ Documents: update the README (roles, Give out), `default_install_configuration.m
 Rollout on each site:
 
 1. Before deploy, the network admin lists the Clinic Admins who also treat patients (D1) and the people who write consultations. They get Doctor or Nurse right after deploy: the migration makes no one a doctor.
-2. Deploy and migrate. Phase 1 and Phase 2 patches run in order. `Clinic Staff` users become Nurse and Stock Manager.
+2. Deploy and migrate, then build the front end (`bench build --app sky_healthcare`). Phase 1 and Phase 2 patches run in order. `Clinic Staff` users become Nurse and Stock Manager. A front end built before Phase 1 still ticks `Clinic Staff` for a new person, which the server refuses with "Invalid role", so the build is part of the deploy.
 3. The network admin reviews each person's roles on the staff screen.
 4. Devices: each person opens the app online once, so `boot` clears data they may no longer keep.
 
