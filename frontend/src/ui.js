@@ -25,5 +25,7 @@ export const openProcedure = (patient = null, template = null, serviceRequest = 
 export const openCancelProcedure = (procedure) => Object.assign(ui.cancelProc, { open: true, procedure })
 // Frappe Health methods
 export const H = (m) => `sky_healthcare.health.${m}`
+// laboratory tests
+export const L = (m) => `sky_healthcare.lab.${m}`
 // hospital stays (online only)
 export const I = (m) => `sky_healthcare.inpatient.${m}`

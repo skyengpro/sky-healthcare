@@ -3,8 +3,8 @@
 // after the discharge is still shown in the right stay.
 
 // how many rows of each list the server sends with a patient file (see health.py)
-const LIMITS = { consultations: 100, procedures: 100, prescriptions: 100, vitals: 50 }
-const DATES = { consultations: 'encounter_date', procedures: 'start_date', prescriptions: 'order_date', vitals: 'signs_date' }
+const LIMITS = { consultations: 100, procedures: 100, prescriptions: 100, lab_tests: 100, vitals: 50 }
+const DATES = { consultations: 'encounter_date', procedures: 'start_date', prescriptions: 'order_date', lab_tests: 'order_date', vitals: 'signs_date' }
 
 /** "9:05:00" or "09:05" -> "09:05", so times compare and sort as text. */
 export function hhmm(v) {
@@ -37,6 +37,7 @@ export function stayCare(stay, file) {
     procedures: (file.procedures || []).filter((r) => during(r.start_date, procedureTime(r))),
     // ordered or measured in a consultation: they go where the consultation goes
     prescriptions: (file.prescriptions || []).filter((r) => (r.order_group ? names.has(r.order_group) : during(r.order_date))),
+    lab_tests: (file.lab_tests || []).filter((r) => (r.order_group ? names.has(r.order_group) : during(r.order_date))),
     vitals: (file.vitals || []).filter((v) => (v.encounter ? names.has(v.encounter) : during(v.signs_date, hhmm(v.signs_time)))),
     // the file holds the latest records only: say so when this stay is older than the oldest of them
     partial: Object.keys(LIMITS).some((k) => {

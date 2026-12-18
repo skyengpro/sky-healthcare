@@ -9,7 +9,7 @@ const newestFirst = (a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.dat
 
 export const placeOf = (s) => join(s.ward, s.bed)
 
-export function careEvents({ consultations = [], procedures = [], prescriptions = [], vitals = [] }) {
+export function careEvents({ consultations = [], procedures = [], prescriptions = [], lab_tests = [], vitals = [] }) {
   const times = Object.fromEntries(consultations.map((c) => [c.name, hhmm(c.time)]))
   return [
     ...consultations.map((c) => ({ key: `c${c.name}`, date: c.encounter_date, time: hhmm(c.time), icon: 'lucide-notebook-pen', tone: 'bg-info-soft text-info',
@@ -23,6 +23,8 @@ export function careEvents({ consultations = [], procedures = [], prescriptions 
     }),
     ...prescriptions.map((r) => ({ key: `m${r.name}`, date: r.order_date, time: times[r.order_group], icon: 'lucide-pill', tone: 'bg-apo-soft text-apo',
       title: join(t('Prescription'), r.medicine_name), sub: join(dosageLabel(r.dosage), durationLabel(r.period), num(r.quantity)) })),
+    ...lab_tests.map((r) => ({ key: `l${r.name}`, date: r.order_date, time: times[r.order_group], icon: 'lucide-flask-conical', tone: 'bg-info-soft text-info',
+      title: join(t('Laboratory test'), t(r.test)), sub: r.note || r.practitioner_name })),
     ...vitals.map((v) => ({ key: `v${v.name}`, date: v.signs_date, time: hhmm(v.signs_time), icon: 'lucide-activity', tone: 'bg-warn-soft text-warn', title: t('Vital signs'),
       sub: join(v.temperature && `${v.temperature} °C`, v.pulse && `${v.pulse}/min`, v.bp && `${v.bp} mmHg`, v.weight && `${v.weight} kg`) })),
   ].sort(newestFirst)

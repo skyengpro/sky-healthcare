@@ -19,7 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
-from sky_healthcare import centers
+from sky_healthcare import centers, lab
 from sky_healthcare.api import (
 	_allocate,
 	_company,
@@ -254,6 +254,7 @@ def patient(name: str):
 	p.consultations = consultations(patient=name)
 	p.prescriptions = prescriptions(patient=name)
 	p.treatments_requested = treatments_requested(patient=name)
+	p.lab_tests = lab.requested(patient=name)
 	p.vitals = _vitals_rows({"patient": name, "docstatus": 1})
 	from sky_healthcare.inpatient import stays
 
@@ -945,13 +946,15 @@ def save_consultation(
 	vitals: dict | str | None = None,
 	prescriptions: list | str | None = None,
 	treatments: list | str | None = None,
+	lab_tests: list | str | None = None,
 	finish: int | bool | str = 0,
 	client_id: str | None = None,
 ):
 	"""Save a consultation as a draft, or finish it (the doctor's orders are then created).
 
-	Finishing creates a Prescription (Medication Request) per medicine and a requested Treatment (Service Request) per
-	treatment. A finished consultation cannot be edited.
+	Finishing creates a Prescription (Medication Request) per medicine, and a Service Request per treatment and per
+	laboratory test. A finished consultation cannot be edited. `lab_tests` left out keeps the tests of a draft
+	(an older version of the app does not send them).
 	"""
 	_require_health()
 	if name:
@@ -963,8 +966,8 @@ def save_consultation(
 		}
 	if name and cint(finish) and frappe.db.get_value("Patient Encounter", name, "docstatus") == 1:
 		return {"name": name, "status": "done"}  # finished already (the first answer was lost)
-	symptoms, diagnoses, prescriptions, treatments = [
-		_loads(x) for x in (symptoms, diagnoses, prescriptions, treatments)
+	symptoms, diagnoses, prescriptions, treatments, lab_tests = [
+		_loads(x) for x in (symptoms, diagnoses, prescriptions, treatments, lab_tests)
 	]
 	vitals = _loads(vitals) or {}
 	centers.check("Patient", patient)
@@ -976,7 +979,7 @@ def save_consultation(
 	for tpl in treatments or []:
 		if not frappe.db.exists("Clinical Procedure Template", {"name": tpl, "disabled": 0}):
 			frappe.throw(_("Treatment type not found: {0}").format(tpl))
-	if cint(finish) and not (notes or symptoms or diagnoses or prescriptions or treatments):
+	if cint(finish) and not (notes or symptoms or diagnoses or prescriptions or treatments or lab_tests):
 		frappe.throw(_("Write at least one observation before finishing"))
 	fields = {
 		"patient": patient,
@@ -993,6 +996,8 @@ def save_consultation(
 		"drug_prescription": _prescription_rows(prescriptions),
 		"procedure_prescription": [{"procedure": t} for t in dict.fromkeys(treatments or [])],
 	}
+	if lab_tests is not None:
+		rows["lab_test_prescription"] = lab.rows(lab_tests, draft=name)
 	if name:
 		doc = frappe.get_doc("Patient Encounter", name)
 		if doc.docstatus != 0:
@@ -1031,8 +1036,8 @@ def update_consultation(
 ):
 	"""Correct what the doctor wrote on a finished consultation.
 
-	The doctor, symptoms, diagnoses, observation and vital signs can be changed. The prescription and the treatments
-	were already ordered when it was finished, so they stay as they are.
+	The doctor, symptoms, diagnoses, observation and vital signs can be changed. The prescription, the laboratory
+	tests and the treatments were already ordered when it was finished, so they stay as they are.
 	"""
 	_require_health()
 	centers.check("Patient Encounter", name, "Consultation")
@@ -1044,7 +1049,8 @@ def update_consultation(
 	if practitioner and practitioner != doc.practitioner:
 		_check_practitioner(practitioner)
 		doc.practitioner = practitioner
-	if not (notes or symptoms or diagnoses or doc.drug_prescription or doc.procedure_prescription):
+	ordered = doc.drug_prescription or doc.procedure_prescription or doc.lab_test_prescription
+	if not (notes or symptoms or diagnoses or ordered):
 		frappe.throw(_("Write at least one observation"))
 	doc.encounter_comment = notes or ""
 	doc.set("symptoms", [{"complaint": n} for n in _named("Complaint", "complaints", symptoms)])
@@ -1125,6 +1131,9 @@ def _consultation_row(r):
 	)
 	r.prescription_count = frappe.db.count("Drug Prescription", {"parent": r.name})
 	r.treatment_count = frappe.db.count("Procedure Prescription", {"parent": r.name})
+	r.lab_test_count = frappe.db.count(
+		"Lab Prescription", {"parent": r.name, "parenttype": "Patient Encounter"}
+	)
 	return r
 
 
@@ -1246,6 +1255,7 @@ def consultation(name: str):
 			frappe.db.get_value("Service Request", t.service_request, "status") if t.service_request else None
 		)
 		t.done = bool(t.status and t.status.startswith("completed"))
+	r.lab_tests = lab.of_consultation(name)
 	r.vitals = (_vitals_rows({"encounter": name, "docstatus": ["<", 2]}) or [None])[0]
 	from sky_healthcare.inpatient import stays
 

@@ -91,6 +91,22 @@
             </ul>
           </div>
 
+          <div v-else-if="tab === 'lab'" class="surface overflow-hidden">
+            <EmptyState v-if="!labTests.length" icon="lucide-flask-conical" :title="t('No laboratory test yet')" :text="t('Tests a doctor asks for in a consultation appear here.')" />
+            <ul v-else>
+              <li v-for="r in labTests" :key="r.name" class="border-b border-line/70 last:border-0">
+                <RouterLink :to="{ name: 'consultation', params: { name: r.order_group } }" class="flex items-center gap-3.5 px-5 py-3.5 transition hover:bg-paper/60">
+                  <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-info-soft text-info"><span class="lucide-flask-conical size-4" /></span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block break-words text-[14.5px] font-semibold text-ink">{{ t(r.test) }}</span>
+                    <span class="block break-words text-[12.5px] text-ink-mute">{{ [r.note, r.practitioner_name].filter(Boolean).join(' · ') }}</span>
+                  </span>
+                  <span class="shrink-0 text-[12px] text-ink-mute tabular">{{ date(r.order_date) }}</span>
+                </RouterLink>
+              </li>
+            </ul>
+          </div>
+
           <HospitalStays v-else-if="tab === 'hospital'" :key="p.name" :p="p" />
 
           <div v-else-if="tab === 'vitals'" class="surface overflow-x-auto">
@@ -171,10 +187,13 @@ const tabs = computed(() => [
   { value: 'consultations', label: 'Consultations', count: p.value.consultations.length },
   { value: 'treatments', label: 'Treatments', count: treatments.value.length },
   { value: 'prescriptions', label: 'Prescriptions', count: p.value.prescriptions.length },
+  { value: 'lab', label: 'Laboratory tests', count: labTests.value.length },
   { value: 'vitals', label: 'Vital signs', count: p.value.vitals.length },
 ])
 // a patient made on this device has no stays yet (they come from the server only)
 const stays = computed(() => p.value.stays || [])
+// a file kept on the device by an older version of the app has none
+const labTests = computed(() => p.value.lab_tests || [])
 const lastVitals = computed(() => {
   const v = p.value.vitals[0]
   return [{ label: 'Temperature', value: v.temperature, unit: '°C' }, { label: 'Pulse', value: v.pulse, unit: '/min' }, { label: 'Blood pressure', value: v.bp, unit: 'mmHg' },

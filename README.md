@@ -15,12 +15,13 @@ center sees only its own stock, patients and requests. English and French, works
 | **Medicine page** | stock, minimum, nearest expiry, batches (oldest first), full history |
 | **Give out stock** | for damaged or expired stock and authorized adjustments; always takes the earliest valid batch |
 | **Medical requests** | staff ask for several medicines and consumables in one request and can change it until an administrator approves or rejects it; low stock creates requests automatically |
-| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions and vital signs, with a Hospital tab for the stays |
-| **Consultations** | started from a patient file: symptoms, vital signs, observations, diagnosis, prescription, treatments to do |
+| **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions, laboratory tests and vital signs, with a Hospital tab for the stays |
+| **Consultations** | started from a patient file: symptoms, vital signs, observations, diagnosis, prescription, laboratory tests, treatments to do |
 | **Treatments** | recorded from a patient file; the medicines the treatment uses leave the stock; can be cancelled with a reason, the stock goes back |
 | **Treatment types** | the cares you give and the medicines and consumables each one uses |
+| **Laboratory tests** | the list a doctor chooses from in a consultation, shared by every center: add a test, delete one (administrators) |
 | **Reports** | movements, expiry, stock levels; download for Excel, print |
-| **Hospital stays** | the **Hospital** tab of the patient file: admit to a free bed after a finished consultation, discharge (the bed becomes free), and for each stay its dates, ward and bed, and day by day the consultations, treatments, prescriptions and vital signs |
+| **Hospital stays** | the **Hospital** tab of the patient file: admit to a free bed after a finished consultation, discharge (the bed becomes free), and for each stay its dates, ward and bed, and day by day the consultations, treatments, prescriptions, laboratory tests and vital signs |
 | **Admin space** (network administrator) | health centers (each with its own store), their wards and beds, the staff (roles, passwords, transfers between centers with their history), and the list of all patients by center |
 
 ## How it fits together
@@ -41,8 +42,8 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
   Material Request (the app's "medical request"), Stock Ledger.
 - **Care side (Frappe Health):** each medicine is also a Medication linked to its Item (a consumable is not, so it is never prescribed); patients are
   Patients; treatment types are Clinical Procedure Templates; treatments are Clinical Procedures;
-  consultations are Patient Encounters; prescriptions are Medication Requests; treatments asked in a
-  consultation are Service Requests; hospital stays are Inpatient Records; wards and beds are Healthcare
+  consultations are Patient Encounters; prescriptions are Medication Requests; treatments and laboratory tests asked in a
+  consultation are Service Requests (a test is a Lab Test Template); hospital stays are Inpatient Records; wards and beds are Healthcare
   Service Units. Every user created in the app also gets a Healthcare Practitioner.
 - **One rule joins both:** medicine only leaves the stock for a reason, and a patient only receives
   medicine through a treatment. A finished consultation is locked. A prescription does not move stock.
@@ -53,6 +54,7 @@ PWA (Vue 3 + frappe-ui)  ->  sky_healthcare.api / .health (Python, in the site) 
 sky_healthcare/                  the Frappe app (Python package)
   api.py                         stock API used by the app
   health.py                      patients, treatments, consultations (Frappe Health)
+  lab.py                         laboratory tests asked in a consultation
   inpatient.py                   hospital stays: admit to a free bed, discharge
   centers.py                     the user's health center, stamping and checking records by center
   network.py                     admin space API: centers, staff, patient list, wards and beds

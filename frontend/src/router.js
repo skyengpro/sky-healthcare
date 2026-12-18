@@ -12,6 +12,7 @@ const routes = [
   { path: '/consultations', redirect: '/patients' },
   { path: '/consultations/:name', name: 'consultation', component: () => import('./pages/Consultation.vue'), props: true, meta: { health: true } },
   { path: '/procedures', name: 'procedures', component: () => import('./pages/Procedures.vue'), meta: { health: true } },
+  { path: '/lab-tests', name: 'lab-tests', component: () => import('./pages/LabTests.vue'), meta: { health: true } },
   { path: '/requests', name: 'requests', component: () => import('./pages/Requests.vue') },
   { path: '/reports', name: 'reports', component: () => import('./pages/Reports.vue') },
   { path: '/admin', name: 'admin', component: () => import('./pages/admin/Centers.vue'), meta: { network: true } },

@@ -341,6 +341,7 @@ def setup_health():
 		sync_all_medications,
 		sync_all_practitioners,
 	)
+	from sky_healthcare.lab import create_tests
 
 	if not has_health():
 		return
@@ -354,6 +355,7 @@ def setup_health():
 			is_group=0,
 		)
 		sync_all_medications()
+		create_tests()
 		configure_appointment_type()
 		sync_all_practitioners()
 	open_all_practitioner_records()

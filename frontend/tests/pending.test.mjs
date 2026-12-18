@@ -83,7 +83,7 @@ test('a patient made offline is listed first and found by search', () => {
 
 test('the file of a patient made offline shows the consultation and the treatment that wait', () => {
   const create = item('save_patient', { first_name: 'Awa', sex: 'Female' }, { localId: 'local:p1' })
-  const consult = item('save_consultation', { patient: 'local:p1', practitioner: 'D1', notes: 'Fever', finish: 1, symptoms: ['Fever'], diagnoses: ['Malaria'], prescriptions: [{ medicine: 'Para' }] }, { localId: 'local:c1', meta: { practitioner_name: 'Dr Who' } })
+  const consult = item('save_consultation', { patient: 'local:p1', practitioner: 'D1', notes: 'Fever', finish: 1, symptoms: ['Fever'], diagnoses: ['Malaria'], prescriptions: [{ medicine: 'Para' }], lab_tests: [{ test: 'Urinalysis', note: 'Fasting' }] }, { localId: 'local:c1', meta: { practitioner_name: 'Dr Who' } })
   const treat = item('record_procedure', { patient: 'local:p1', template: 'Dressing', complete: 0, items: [{ medicine: 'Para', qty: 2 }] }, { localId: 'local:t1' })
   const file = overlay('patient', { name: 'local:p1' }, undefined, [create, consult, treat])
   assert.equal(file.patient_name, 'Awa')
@@ -92,6 +92,8 @@ test('the file of a patient made offline shows the consultation and the treatmen
   assert.equal(file.consultations[0].practitioner_name, 'Dr Who')
   assert.deepEqual(file.consultations[0].diagnoses, ['Malaria'])
   assert.equal(file.consultations[0].prescription_count, 1)
+  assert.equal(file.consultations[0].lab_test_count, 1)
+  assert.deepEqual(overlay('consultation', { name: 'local:c1' }, undefined, [consult]).lab_tests, [{ test: 'Urinalysis', note: 'Fasting' }])
   assert.equal(file.procedures[0].state, 'planned')
   assert.equal(file.procedures[0].procedure_template, 'Dressing')
   assert.equal(pendingForPatient([create, consult, treat], 'local:p1').length, 3)
@@ -170,4 +172,10 @@ test('finishing a planned treatment offline uses up the medicines it names', () 
   const moves = overlay('movements', { kind: 'out' }, [], done)
   assert.equal(moves.length, 1)
   assert.equal(moves[0].qty, 3)
+})
+
+test('the list of laboratory tests shows the ones added and hides the ones deleted while they wait', () => {
+  const list = [{ name: 'Urea', used: 3 }, { name: 'HbA1c', used: 0 }]
+  const changes = [item('add_lab_test', { name: 'Zinc' }), item('add_lab_test', { name: 'urea' }), item('delete_lab_test', { name: 'HbA1c' })]
+  assert.deepEqual(overlay('sky_healthcare.lab.lab_tests', {}, list, changes).map((r) => r.name), ['Urea', 'Zinc'])
 })

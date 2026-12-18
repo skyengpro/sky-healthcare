@@ -100,6 +100,15 @@ Both are ERPNext Items in the medical store, and the category (item group) tells
 
 An item keeps its kind: it can change category only within it.
 
+## Laboratory tests
+
+In a consultation a doctor can ask for laboratory tests, each with an instruction (for example "fasting"). They are separate from treatments and use nothing from the stock.
+
+- **The list.** Each test is a Lab Test Template of Frappe Health, shared by every center. The install and each migration add the missing tests of a starting list (malaria, blood count, glucose, urinalysis and others). A name typed in a consultation that is not in the list joins it, for every center.
+- **Adding and deleting.** The **Laboratory tests** page, under Care, lists them. Any staff member can add one; only a `Clinic Admin` can delete one. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
+- **The order.** Finishing the consultation creates one Service Request per test. They are listed in the **Laboratory tests** tab of the patient file. After that they cannot be changed in the app.
+- **Results** are not recorded in the app.
+
 ## Custom fields
 
 The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patient Encounter, Vital Signs, Clinical Procedure, Clinical Procedure Template, Medication Request, Service Request, Inpatient Record and Healthcare Service Unit. They are defined in `sky_healthcare/setup/install.py`.

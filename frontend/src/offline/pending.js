@@ -94,7 +94,7 @@ function consultationRow(i, name, old = {}) {
     encounter_date: old.encounter_date || d.date || localDate(i.at), time: old.time || localTime(i.at),
     encounter_comment: d.notes || '', docstatus: done, state: done ? 'done' : 'draft',
     symptoms: d.symptoms || [], diagnoses: d.diagnoses || [],
-    prescription_count: (d.prescriptions || []).length, treatment_count: (d.treatments || []).length, pending: true,
+    prescription_count: (d.prescriptions || []).length, treatment_count: (d.treatments || []).length, lab_test_count: (d.lab_tests || []).length, pending: true,
   }
 }
 
@@ -110,6 +110,7 @@ function consultationDetail(i, name, old = {}) {
     ...row,
     prescriptions: (d.prescriptions || []).map((p) => ({ medicine: p.medicine, medicine_name: p.medicine_name || p.medicine, dosage: p.dosage, period: p.period, comment: p.comment || '', quantity: null, request_status: null })),
     treatments: (d.treatments || []).map((t) => ({ template: t, service_request: null, status: null, done: false })),
+    lab_tests: (d.lab_tests || []).map((x) => ({ test: x.test, note: x.note || '' })),
     vitals: Object.values(d.vitals || {}).some(Boolean) ? vitalsOf(d.vitals) : null,
   }
 }
@@ -202,8 +203,8 @@ export function overlay(method, params, data, outbox) {
       const created = items.find((i) => short(i.method) === 'save_patient' && !i.data.name && i.localId === name)
       const edit = items.filter((i) => short(i.method) === 'save_patient' && i.data.name === name).pop()
       if (!data && !created) return data
-      let p = data ? { ...data } : { ...patientRow(created, name), procedures: [], consultations: [], prescriptions: [], treatments_requested: [], vitals: [] }
-      if (edit) Object.assign(p, { ...patientRow(edit, name), procedures: p.procedures, consultations: p.consultations, prescriptions: p.prescriptions, treatments_requested: p.treatments_requested, vitals: p.vitals, creation: p.creation })
+      let p = data ? { ...data } : { ...patientRow(created, name), procedures: [], consultations: [], prescriptions: [], treatments_requested: [], lab_tests: [], vitals: [] }
+      if (edit) Object.assign(p, { ...patientRow(edit, name), procedures: p.procedures, consultations: p.consultations, prescriptions: p.prescriptions, treatments_requested: p.treatments_requested, lab_tests: p.lab_tests, vitals: p.vitals, creation: p.creation })
       const saves = items.filter((i) => short(i.method) === 'save_consultation')
       const fixes = items.filter((i) => short(i.method) === 'update_consultation')
       p.consultations = [
@@ -271,6 +272,16 @@ export function overlay(method, params, data, outbox) {
       })
       rows = [...rows, ...edits.filter((i) => !i.data.name).map((i) => templateRow(i, i.localId))]
       return params.include_disabled && Number(params.include_disabled) ? rows : rows.filter((r) => !r.disabled)
+    }
+    case 'lab_tests': {
+      if (!Array.isArray(data)) return data
+      let rows = data
+      for (const i of items) {
+        const same = (r) => r.name.toLowerCase() === String(i.data.name).trim().toLowerCase()
+        if (short(i.method) === 'delete_lab_test') rows = rows.filter((r) => !same(r))
+        else if (short(i.method) === 'add_lab_test' && !rows.some(same)) rows = [...rows, { name: i.data.name, used: 0, pending: true }]
+      }
+      return rows
     }
     case 'requests': {
       if (!Array.isArray(data)) return data

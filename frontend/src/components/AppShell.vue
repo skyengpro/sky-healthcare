@@ -225,6 +225,7 @@ const sections = computed(() => [
   ...(session.health ? [{ label: 'Care', items: [
     { to: '/patients', label: 'Patients', icon: 'lucide-users-round' },
     { to: '/procedures', label: 'Treatment types', icon: 'lucide-list-checks' },
+    { to: '/lab-tests', label: 'Laboratory tests', icon: 'lucide-flask-conical' },
   ] }] : []),
 ])
 
