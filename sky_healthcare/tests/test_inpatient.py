@@ -65,6 +65,7 @@ class TestHospitalStays(IntegrationTestCase):
 		record.reload()
 		self.assertEqual(record.status, "Discharged")
 		self.assertIsNotNone(record.discharge_datetime)
+		self.assertEqual(str(record.discharge_ordered_date), nowdate())
 		self.assertEqual(result["days"], 1)
 		self.assertEqual(
 			frappe.db.get_value("Healthcare Service Unit", self.beds[0], "occupancy_status"), "Vacant"
@@ -106,9 +107,9 @@ class TestHospitalStays(IntegrationTestCase):
 		self.assertIsNone(inpatient.stay_days(None))
 
 	def test_discharge_is_allowed_with_a_treatment_still_to_do(self):
-		template = frappe.db.get_value("Clinical Procedure Template", {"disabled": 0}, "name")
-		if not template:
-			self.skipTest("no treatment type on this site")
+		template = run_as(self.staff, health.save_procedure_template, template=unique("ZZ Care"), items=[])[
+			"name"
+		]
 		patient = run_as(self.staff, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")["name"]
 		enc = run_as(
 			self.staff, health.save_consultation, patient=patient, notes="x", treatments=[template], finish=1

@@ -262,5 +262,9 @@ def discharge(name: str, note: str | None = None):
 		frappe.throw(_("The note is too long"))
 	if note:
 		record.discharge_note = frappe.utils.escape_html(note)
+	if record.status == "Admitted":
+		# Frappe Health only completes a discharge that was scheduled; here both happen at once
+		record.update({"status": "Discharge Scheduled", "discharge_ordered_date": getdate()})
+		record.save(ignore_permissions=True)
 	record.discharge()
 	return {"name": name, "days": stay_days(record.admitted_datetime, record.discharge_datetime)}
