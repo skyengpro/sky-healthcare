@@ -674,19 +674,18 @@ def ensure_default_center():
 			centers.assign(user, center.name, by="Administrator")
 	for doctype in CENTER_DOCTYPES:
 		if frappe.db.table_exists(doctype) and frappe.db.has_column(doctype, centers.FIELD):
-			frappe.db.sql(
-				f"update `tab{doctype}` set {centers.FIELD} = %s where ifnull({centers.FIELD}, '') = ''",
-				center.name,
+			frappe.db.set_value(
+				doctype, {centers.FIELD: ["is", "not set"]}, centers.FIELD, center.name, update_modified=False
 			)
 	frappe.db.sql(
-		f"""update `tabStock Entry` se set se.{centers.FIELD} = %(c)s
-		where ifnull(se.{centers.FIELD}, '') = '' and exists (select 1 from `tabStock Entry Detail` d
+		"""update `tabStock Entry` se set se.custom_health_center = %(c)s
+		where ifnull(se.custom_health_center, '') = '' and exists (select 1 from `tabStock Entry Detail` d
 			where d.parent = se.name and (d.s_warehouse = %(wh)s or d.t_warehouse = %(wh)s))""",
 		{"c": center.name, "wh": warehouse},
 	)
 	frappe.db.sql(
-		f"""update `tabMaterial Request` mr set mr.{centers.FIELD} = %(c)s
-		where ifnull(mr.{centers.FIELD}, '') = '' and exists (select 1 from `tabMaterial Request Item` d
+		"""update `tabMaterial Request` mr set mr.custom_health_center = %(c)s
+		where ifnull(mr.custom_health_center, '') = '' and exists (select 1 from `tabMaterial Request Item` d
 			where d.parent = mr.name and d.warehouse = %(wh)s)""",
 		{"c": center.name, "wh": warehouse},
 	)

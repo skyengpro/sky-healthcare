@@ -180,7 +180,8 @@ def stamp(doc, method=None):
 			frappe.throw(_("This patient belongs to another health center."), frappe.PermissionError)
 		doc.set(FIELD, doc.get(FIELD) or patient_center)
 	elif not doc.get(FIELD):
-		doc.set(FIELD, next(filter(None, map(of_warehouse, _warehouses(doc))), None))
+		found = (of_warehouse(warehouse) for warehouse in _warehouses(doc))
+		doc.set(FIELD, next((center for center in found if center), None))
 
 
 def _split_by_center(doc):

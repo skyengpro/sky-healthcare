@@ -12,8 +12,8 @@ EXPIRY_NOTICE_DAYS = 60
 def center_users(center, roles):
 	"""Emails of the enabled users of a center who hold one of `roles`."""
 	return frappe.db.sql_list(
-		f"""select distinct u.email from `tabUser` u join `tabHas Role` hr on hr.parent = u.name
-		where hr.parenttype = 'User' and hr.role in %(roles)s and u.enabled = 1 and u.{centers.FIELD} = %(c)s""",
+		"""select distinct u.email from `tabUser` u join `tabHas Role` hr on hr.parent = u.name
+		where hr.parenttype = 'User' and hr.role in %(roles)s and u.enabled = 1 and u.custom_health_center = %(c)s""",
 		{"roles": roles, "c": center},
 	)
 

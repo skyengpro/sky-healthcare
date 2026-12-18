@@ -49,18 +49,18 @@ def health_centers():
 	)
 	counts = dict(
 		frappe.db.sql(
-			f"""select u.{centers.FIELD}, count(distinct u.name) from `tabUser` u
+			"""select u.custom_health_center, count(distinct u.name) from `tabUser` u
 			join `tabHas Role` hr on hr.parent = u.name and hr.parenttype = 'User'
-			where u.enabled = 1 and hr.role in %(roles)s group by u.{centers.FIELD}""",
+			where u.enabled = 1 and hr.role in %(roles)s group by u.custom_health_center""",
 			{"roles": APP_ROLES},
 		)
 	)
 	beds = {
 		center: (total, cint(taken))
 		for center, total, taken in frappe.db.sql(
-			f"""select {centers.FIELD}, count(*), sum(occupancy_status = 'Occupied')
+			"""select custom_health_center, count(*), sum(occupancy_status = 'Occupied')
 			from `tabHealthcare Service Unit`
-			where is_group = 0 and inpatient_occupancy = 1 group by {centers.FIELD}"""
+			where is_group = 0 and inpatient_occupancy = 1 group by custom_health_center"""
 		)
 	}
 	for r in rows:
@@ -179,22 +179,27 @@ def patients(
 		"start": max(cint(start), 0),
 		"limit": min(max(cint(limit), 1), MAX_PAGE),
 	}
-	# FIELD is a constant; everything the caller sends is passed as a parameter
-	source = f"""from `tabPatient` p left join `tabHealth Center` hc on hc.name = p.{centers.FIELD}
-		where p.status = 'Active' and (%(center)s is null or p.{centers.FIELD} = %(center)s)
-			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)"""
 	rows = frappe.db.sql(
-		f"""select p.name, p.patient_name, p.sex, p.dob, p.mobile, p.creation,
-			p.{centers.FIELD} as center, hc.center_name
-		{source}
+		"""select p.name, p.patient_name, p.sex, p.dob, p.mobile, p.creation,
+			p.custom_health_center as center, hc.center_name
+		from `tabPatient` p left join `tabHealth Center` hc on hc.name = p.custom_health_center
+		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
+			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)
 		order by hc.center_name is null, hc.center_name, p.patient_name, p.name
 		limit %(limit)s offset %(start)s""",
 		values,
 		as_dict=True,
 	)
+	# the same conditions as above, for the number of pages
+	total = frappe.db.sql(
+		"""select count(*) from `tabPatient` p
+		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
+			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)""",
+		values,
+	)[0][0]
 	for r in rows:
 		r.age = health._age(r.pop("dob"))
-	return {"rows": rows, "total": frappe.db.sql(f"select count(*) {source}", values)[0][0]}
+	return {"rows": rows, "total": total}
 
 
 # ------------------------------------------------------------------ staff
@@ -202,7 +207,7 @@ def patients(
 
 def _staff_rows(user=None):
 	return frappe.db.sql(
-		f"""select distinct u.name, u.full_name, u.email, u.enabled, u.last_login, u.{centers.FIELD} as center, hr.role
+		"""select distinct u.name, u.full_name, u.email, u.enabled, u.last_login, u.custom_health_center as center, hr.role
 		from `tabUser` u join `tabHas Role` hr on hr.parent = u.name and hr.parenttype = 'User'
 		where hr.role in %(roles)s and (%(user)s is null or u.name = %(user)s) order by u.full_name""",
 		{"roles": APP_ROLES, "user": user},

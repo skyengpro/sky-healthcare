@@ -17,6 +17,8 @@ import re
 
 import frappe
 from frappe import _
+from frappe.query_builder import Order
+from frappe.query_builder.functions import Max
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
 from sky_healthcare import centers, lab
@@ -824,9 +826,9 @@ def practitioners():
 	_require_staff()
 	_require_health()
 	rows = frappe.db.sql(
-		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
+		"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
-		where hp.status = 'Active' and u.{centers.FIELD} = %s order by hp.practitioner_name asc""",
+		where hp.status = 'Active' and u.custom_health_center = %s order by hp.practitioner_name asc""",
 		centers.name(),
 		as_dict=True,
 	)
@@ -862,11 +864,17 @@ def suggestions(kind: str):
 		else ("Patient Encounter Diagnosis", "diagnosis")
 	)
 	# words typed in another center stay there
-	rows = frappe.db.sql(
-		f"""select t.{field} from `tab{table}` t join `tabPatient Encounter` pe on pe.name = t.parent
-		where pe.custom_health_center = %s and t.parenttype = 'Patient Encounter'
-		group by t.{field} order by max(pe.modified) desc limit 200""",
-		centers.name(),
+	row, encounter = frappe.qb.DocType(table), frappe.qb.DocType("Patient Encounter")
+	rows = (
+		frappe.qb.from_(row)
+		.join(encounter)
+		.on(encounter.name == row.parent)
+		.select(row[field])
+		.where((encounter[centers.FIELD] == centers.name()) & (row.parenttype == "Patient Encounter"))
+		.groupby(row[field])
+		.orderby(Max(encounter.modified), order=Order.desc)
+		.limit(200)
+		.run()
 	)
 	return [r[0] for r in rows]
 
