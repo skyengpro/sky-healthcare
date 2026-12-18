@@ -7,6 +7,7 @@ from sky_healthcare.setup import install
 from sky_healthcare.tests.utils import (
 	admin_in_center,
 	ensure_stock_adjustment_account,
+	issue,
 	make_medicine,
 	make_patient,
 	receive,
@@ -47,16 +48,14 @@ class TestConsumables(IntegrationTestCase):
 		self.assertIsNone(item.nearest_expiry)
 		self.assertEqual([b.expiry_date for b in item.batches], [None, None])
 		self.assertFalse(item.has_expired or item.is_expiring)
-		api.give_out(medicine=gloves, qty=6, reason="Damaged stock")
+		issue(gloves, 6)
 		self.assertEqual(api.medicine(gloves).stock, 2)
 
 	def test_a_dated_batch_goes_out_before_one_without_a_date(self):
 		gloves = self.consumable()
 		undated = api.add_stock(medicine=gloves, qty=5)["batch"]
 		dated = api.add_stock(medicine=gloves, qty=5, expiry=add_days(nowdate(), 200))["batch"]
-		self.assertEqual(
-			api.give_out(medicine=gloves, qty=7, reason="Damaged stock")["batches"], [dated, undated]
-		)
+		self.assertEqual(issue(gloves, 7)["batches"], [dated, undated])
 
 	def test_a_medicine_still_needs_an_expiry_date(self):
 		with self.assertRaisesRegex(frappe.ValidationError, "expiry date"):
@@ -89,7 +88,7 @@ class TestConsumables(IntegrationTestCase):
 
 	def test_an_archived_name_comes_back_only_as_its_own_kind(self):
 		gloves = self.consumable(qty=1)
-		api.give_out(medicine=gloves, qty=1, reason="Damaged stock")
+		issue(gloves, 1)
 		self.assertTrue(api.delete_medicine(gloves)["archived"])
 		with self.assertRaisesRegex(frappe.ValidationError, "another kind"):
 			api.save_medicine(name=gloves, category="Antibiotic", unit="Box")

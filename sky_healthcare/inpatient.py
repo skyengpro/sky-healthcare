@@ -11,7 +11,7 @@ from frappe import _
 from frappe.utils import add_days, cint, date_diff, get_datetime, getdate, now_datetime
 
 from sky_healthcare import centers, wards
-from sky_healthcare.api import _require_staff, _writes
+from sky_healthcare.api import _reads, _writes
 
 IN_HOSPITAL = ("Admission Scheduled", "Admitted", "Discharge Scheduled")
 MAX_NOTE = 1000
@@ -122,32 +122,35 @@ def stays(patient=None, in_hospital=False, discharged=False, limit=200):
 	return [_row(r) for r in rows]
 
 
-def summary():
-	"""The dashboard of this center: who is in hospital and in which bed, who left last, and the beds."""
+def summary(names):
+	"""The dashboard of this center: who is in hospital and in which bed, who left last, and the beds.
+
+	Without `names` the lists are empty: only the numbers are given.
+	"""
 	beds = [b for ward in wards.tree(centers.name()) for b in ward["beds"]]
 	return {
 		"count": frappe.db.count(
 			"Inpatient Record", {centers.FIELD: centers.name(), "status": ["in", IN_HOSPITAL]}
 		),
-		"now": stays(in_hospital=True, limit=8),
-		"left": stays(discharged=True, limit=5),
+		"now": stays(in_hospital=True, limit=8) if names else [],
+		"left": stays(discharged=True, limit=5) if names else [],
 		"beds": len(beds),
 		"free_beds": len([b for b in beds if not b["occupied"]]),
 	}
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def in_hospital():
 	"""Patients in hospital now, in this center."""
-	_require_staff()
 	_require_health()
 	return stays(in_hospital=True)
 
 
 @frappe.whitelist()
+@_reads("stay.manage")
 def free_beds():
 	"""Free beds of this center, by ward."""
-	_require_staff()
 	_require_health()
 	out = []
 	for ward in wards.tree(centers.name()):
@@ -182,7 +185,7 @@ def _check_bed(bed):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("stay.manage")
 def admit(
 	consultation: str,
 	bed: str,
@@ -247,7 +250,7 @@ def admit(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("stay.manage")
 def discharge(name: str, note: str | None = None):
 	"""The patient leaves hospital now. Their bed becomes free."""
 	_require_health()

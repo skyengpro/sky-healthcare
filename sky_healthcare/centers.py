@@ -10,6 +10,8 @@ import frappe
 from frappe import _
 from frappe.utils import now_datetime
 
+from sky_healthcare import rbac
+
 FIELD = "custom_health_center"
 NETWORK_ADMIN = "Health Network Admin"
 # a record of another center answers "not found", so its existence is not revealed
@@ -108,8 +110,17 @@ def batch_stock(warehouse, item_code=None):
 	return {r.batch_no: r.qty for r in rows if r.qty > 0 and (not item_code or r.item_code == item_code)}
 
 
+def roles_of(user):
+	"""The center roles a user holds, in the order of `rbac.CENTER_ROLES`."""
+	held = frappe.get_all("Has Role", filters={"parent": user, "parenttype": "User"}, pluck="role")
+	return [role for role in rbac.CENTER_ROLES if role in held]
+
+
 def assign(user, center, by=None):
-	"""Move a user to a center. The open assignment is closed, so the log shows where they worked."""
+	"""Move a user to a center. The open assignment is closed, so the log shows where they worked.
+
+	The log also keeps the roles held on arrival: save the user's roles before calling this.
+	"""
 	if not frappe.db.get_value("Health Center", center, "enabled"):
 		frappe.throw(_("Please choose an open health center"))
 	if user_center(user) == center and frappe.db.exists(
@@ -127,6 +138,7 @@ def assign(user, center, by=None):
 			"user": user,
 			"health_center": center,
 			"from_datetime": now,
+			"roles": "\n".join(roles_of(user)),
 			"assigned_by": by or _user(),
 		}
 	).insert(ignore_permissions=True)

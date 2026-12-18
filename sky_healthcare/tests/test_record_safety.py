@@ -7,6 +7,8 @@ from sky_healthcare.tests.utils import (
 	ensure_stock_adjustment_account,
 	make_medicine,
 	make_patient,
+	make_staff,
+	practitioner_of,
 	receive,
 	unique,
 )
@@ -22,15 +24,15 @@ class TestRecordSafety(IntegrationTestCase):
 		super().setUpClass()
 		ensure_stock_adjustment_account()
 		admin_in_center(cls)
+		cls.practitioner = practitioner_of(make_staff("Clinic Doctor"))
 
 	def setUp(self):
 		self.patient = make_patient()
 
 	def consult(self, **kwargs):
-		return health.save_consultation(patient=self.patient, practitioner=self.doctor(), **kwargs)["name"]
-
-	def doctor(self):
-		return health.practitioners()[0].name
+		return health.save_consultation(patient=self.patient, practitioner=self.practitioner, **kwargs)[
+			"name"
+		]
 
 	def desk_item(self):
 		"""An item of the site that is not in the medical store."""

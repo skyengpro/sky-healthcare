@@ -3,7 +3,14 @@ import secrets
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-ROLES = ["Clinic Staff", "Clinic Admin", "Health Network Admin"]
+# What each center role may do is in sky_healthcare.rbac.
+ROLES = [
+	"Clinic Admin",
+	"Clinic Doctor",
+	"Clinic Nurse",
+	"Clinic Stock Manager",
+	"Health Network Admin",
+]
 DEFAULT_ADMIN = "clinic.admin@gmail.com"
 # Site-wide. Re-applied at each migration; docs/default_install_configuration.md explains each one.
 STOCK_SETTINGS = {
@@ -156,6 +163,14 @@ CUSTOM_FIELDS = {
 			"fieldtype": "Small Text",
 			"insert_after": "custom_urgency",
 		},
+		# the note of an issue request, copied to its Stock Entry when it is approved
+		{
+			"fieldname": "custom_recipient",
+			"label": "Recipient",
+			"fieldtype": "Data",
+			"depends_on": "eval:doc.material_request_type == 'Material Issue'",
+			"insert_after": "custom_reason",
+		},
 		{
 			"fieldname": "custom_client_id",
 			"label": "Client ID",
@@ -164,7 +179,7 @@ CUSTOM_FIELDS = {
 			"read_only": 1,
 			"no_copy": 1,
 			"search_index": 1,
-			"insert_after": "custom_reason",
+			"insert_after": "custom_recipient",
 		},
 		{
 			"fieldname": "custom_rejected",
@@ -183,7 +198,7 @@ CUSTOM_FIELDS = {
 			"allow_on_submit": 1,
 			"insert_after": "custom_rejected",
 		},
-		# "2026-001": numbered per year, set when the request is created (sky_healthcare.api.number_request)
+		# "2026-001", or "SKY-MI-2026-001" for an issue: numbered per year, set when the request is created (sky_healthcare.api.number_request)
 		{
 			"fieldname": "custom_request_number",
 			"label": "Request No.",
@@ -213,8 +228,30 @@ HEALTH_FIELDS = {
 			"insert_after": "mobile",
 		},
 		center_field("custom_client_id"),
+		{
+			# only this doctor edits the patient; the clinic administrator or the doctor hands it over
+			"fieldname": "custom_assigned_doctor",
+			"label": "Assigned Doctor",
+			"fieldtype": "Link",
+			"options": "User",
+			"read_only": 1,
+			"search_index": 1,
+			"insert_after": "custom_health_center",
+		},
 	],
-	"Vital Signs": [center_field("company")],
+	"Vital Signs": [
+		center_field("company"),
+		{
+			"fieldname": "custom_client_id",
+			"label": "Client ID",
+			"fieldtype": "Data",
+			"hidden": 1,
+			"read_only": 1,
+			"no_copy": 1,
+			"search_index": 1,
+			"insert_after": "custom_health_center",
+		},
+	],
 	"Medication Request": [center_field("company")],
 	"Service Request": [center_field("company")],
 	"Inpatient Record": [center_field("company")],
@@ -645,7 +682,7 @@ def ensure_default_center():
 
 	Runs only while the site has no center, so later centers are never filled with older data.
 	"""
-	from sky_healthcare import centers
+	from sky_healthcare import centers, rbac
 
 	if frappe.db.count("Health Center") or not frappe.db.has_column("User", centers.FIELD):
 		return
@@ -666,7 +703,7 @@ def ensure_default_center():
 	for user in set(
 		frappe.get_all(
 			"Has Role",
-			filters={"role": ["in", ["Clinic Staff", "Clinic Admin"]], "parenttype": "User"},
+			filters={"role": ["in", list(rbac.CENTER_ROLES)], "parenttype": "User"},
 			pluck="parent",
 		)
 	):

@@ -66,6 +66,7 @@ import { usePaged } from '@/paging'
 import { alerts, loadAlerts, markAllRead } from '@/alerts'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
+import { can, canOpen } from '@/session'
 import { openRequest } from '@/ui'
 
 const d = computed(() => alerts.data)
@@ -81,13 +82,13 @@ const groups = computed(() => {
       title: t('{0} batch(es) have expired', d.value.expired.length),
       rows: d.value.expired.slice(0, 5).map((b) => ({ key: b.batch, name: b.medicine_name, to: med(b.medicine),
         sub: `${b.batch} · ${num(b.qty)} ${t(b.unit)} · ${t('expired {0}', date(b.expiry_date))}`,
-        action: { label: t('Record as expired'), variant: 'danger', to: { path: '/give-out', query: { medicine: b.medicine, reason: 'Expired stock' } } } })) })
+        action: canOpen('give-out') && { label: t('Record as expired'), variant: 'danger', to: { path: '/give-out', query: { medicine: b.medicine, reason: 'Expired stock' } } } })) })
   if (d.value.low.length)
     out.push({ key: 'low', icon: 'lucide-trending-down', tone: 'bg-warn-soft text-warn', to: '/medicines?status=low',
       title: t('{0} product(s) low or out of stock', d.value.low.length),
       rows: d.value.low.slice(0, 5).map((m) => ({ key: m.code, name: m.name, to: med(m.code),
         sub: t('{0} in stock, minimum {1}', num(m.stock), num(m.minimum)),
-        action: { label: t('Request'), icon: 'lucide-clipboard-list', click: () => openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1)) } })) })
+        action: can('purchase.request') && { label: t('Request'), icon: 'lucide-clipboard-list', click: () => openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1)) } })) })
   if (d.value.expiring.length)
     out.push({ key: 'expiring', icon: 'lucide-calendar-clock', tone: 'bg-warn-soft text-warn', to: '/reports?tab=expiry',
       title: t('{0} batch(es) expire within 90 days', d.value.expiring.length),
@@ -98,6 +99,13 @@ const groups = computed(() => {
       title: t('{0} request(s) waiting for your approval', d.value.pending.length),
       rows: d.value.pending.slice(0, 5).map((r) => ({ key: r.name, name: `${r.medicine_name} × ${num(r.qty)}`, to: '/requests?status=pending',
         sub: `${r.requested_by} · ${t(r.urgency || 'Routine')}`, action: { label: t('Review'), to: '/requests?status=pending' } })) })
+  if (d.value.issues?.length) {
+    const to = '/requests?type=out&status=pending'
+    out.push({ key: 'issues', icon: 'lucide-hand-heart', tone: 'bg-info-soft text-info', to,
+      title: t('{0} stock out(s) waiting for your approval', d.value.issues.length),
+      rows: d.value.issues.slice(0, 5).map((r) => ({ key: r.name, name: `${r.medicine_name} × ${num(r.qty)}`, to,
+        sub: `${r.requested_by} · ${t(r.reason || '')}`, action: { label: t('Review'), to } })) })
+  }
   return out
 })
 

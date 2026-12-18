@@ -24,8 +24,9 @@
 	"users": [
 		{ "email": "network@example.cm", "full_name": "Network Administrator", "role": "network", "language": "fr" },
 		{ "email": "manager@example.cm", "full_name": "Clinic Manager", "role": "admin", "language": "fr" },
-		{ "email": "nurse@example.cm", "full_name": "Head Nurse", "role": "staff", "language": "fr" },
-		{ "email": "nurse2@example.cm", "full_name": "Annex Nurse", "role": "staff", "center": "Centre de Santé Annexe" }
+		{ "email": "doctor@example.cm", "full_name": "Head Doctor", "role": "doctor", "language": "fr" },
+		{ "email": "nurse@example.cm", "full_name": "Head Nurse", "role": ["nurse", "stock"], "language": "fr" },
+		{ "email": "nurse2@example.cm", "full_name": "Annex Nurse", "role": "nurse", "center": "Centre de Santé Annexe" }
 	],
 	"medicines": [
 		{

@@ -1,10 +1,10 @@
 <template>
   <div>
-    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Record medicines and consumables that leave the store without a patient: damaged, expired or adjusted.')">
+    <PageHeader :eyebrow="t('Stock out')" :title="t('Give out stock')" :subtitle="t('Ask for medicines and consumables to leave the store without a patient: damaged, expired or adjusted. A clinic administrator approves.')">
       <template v-if="session.health" #meta>
         <p class="mt-2 flex items-center gap-1.5 text-[13px] text-ink-mute">
           <span class="lucide-info size-3.5 shrink-0" /> {{ t('Medicine given to a patient is recorded as a treatment.') }}
-          <RouterLink to="/procedures" class="font-medium text-apo hover:underline">{{ t('Open treatments') }}</RouterLink>
+          <RouterLink v-if="canOpen('procedures')" to="/procedures" class="font-medium text-apo hover:underline">{{ t('Open treatments') }}</RouterLink>
         </p>
       </template>
     </PageHeader>
@@ -61,10 +61,23 @@
         </p>
         <div class="mt-7 flex justify-end gap-2 border-t border-line pt-5">
           <Btn variant="ghost" :label="t('Clear')" @click="reset" />
-          <Btn type="submit" variant="primary" size="lg" icon="lucide-check" :loading="saving" :label="t('Record stock out')" />
+          <Btn type="submit" variant="primary" size="lg" icon="lucide-check" :loading="saving" :label="t('Ask to give out')" />
         </div>
       </form>
 
+      <div class="space-y-4">
+      <Panel v-if="waiting.length" :title="t('Waiting for approval')" :count="waiting.length">
+        <ul class="px-2 pb-2">
+          <li v-for="x in waiting.slice(0, 5)" :key="x.name" class="flex items-center gap-3 rounded-[12px] px-3 py-2.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2"><span class="truncate text-[14px] font-semibold text-ink">{{ x.medicine_name }}</span><PendingTag :show="x.pending" /></div>
+              <div class="truncate text-[12.5px] text-ink-mute">{{ t(x.reason || '') }}<template v-if="x.requested_by"> · {{ x.requested_by }}</template></div>
+            </div>
+            <div class="font-display text-[19px] leading-none text-ink-mute tabular">{{ num(x.qty) }}</div>
+          </li>
+        </ul>
+        <RouterLink to="/requests?type=out" class="block px-5 pb-4 text-[13px] font-medium text-ink-soft hover:text-ink">{{ t('See all') }} →</RouterLink>
+      </Panel>
       <Panel :title="t('Given out recently')" :count="recent.length || null">
         <EmptyState v-if="!recent.length" icon="lucide-hand-heart" :title="t('Nothing given out yet')" />
         <ul v-else class="px-2 pb-2">
@@ -80,6 +93,7 @@
           </li>
         </ul>
       </Panel>
+      </div>
     </div>
   </div>
 </template>
@@ -91,6 +105,7 @@ import { FormControl, toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import CancelledTag from '@/components/CancelledTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import PendingTag from '@/components/PendingTag.vue'
 import Panel from '@/components/Panel.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import MedicinePicker from '@/components/MedicinePicker.vue'
@@ -98,7 +113,7 @@ import { get, write } from '@/api'
 import { t } from '@/i18n'
 import { saved } from '@/offline/notify'
 import { date, num, shortDate } from '@/format'
-import { session } from '@/session'
+import { canOpen, session } from '@/session'
 import { ui, changed } from '@/ui'
 
 const route = useRoute()
@@ -113,9 +128,13 @@ const picked = ref(null)
 const saving = ref(false)
 const error = ref('')
 const recent = ref([])
+const waiting = ref([])
 
 const expiredReason = computed(() => form.reason === 'Expired stock')
-const available = computed(() => (picked.value ? (expiredReason.value ? picked.value.expired_qty : picked.value.stock - picked.value.expired_qty) : 0))
+// asked for already and still waiting for approval: kept on the shelf, but not to be asked for twice
+const waitingExpired = computed(() => picked.value?.waiting_out_expired || 0)
+const waitingValid = computed(() => (picked.value?.waiting_out || 0) - waitingExpired.value)
+const available = computed(() => (picked.value ? (expiredReason.value ? picked.value.expired_qty - waitingExpired.value : picked.value.stock - picked.value.expired_qty - waitingValid.value) : 0))
 
 const step = (d) => (form.qty = Math.max(1, (Number(form.qty) || 0) + d))
 function reset() {
@@ -135,7 +154,7 @@ async function save() {
   try {
     const name = picked.value?.name || form.medicine
     const res = await write('give_out', { ...form }, t('Give out'), { summary: `${name} × ${num(form.qty)}`, meta: { medicine_name: name } })
-    saved(res, t('Stock out recorded'), `${num(form.qty)} × ${name}`)
+    saved(res, t('Sent for approval'), t('{0} × {1}. The stock changes when a clinic administrator approves.', num(form.qty), name))
     reset()
     changed()
   } catch (e) {
@@ -146,6 +165,9 @@ async function save() {
 }
 
 async function loadRecent() {
+  try {
+    waiting.value = (await get('issues')).filter((r) => r.state === 'pending')
+  } catch {}
   try {
     recent.value = await get('movements', { kind: 'out', limit: 12 })
   } catch {}

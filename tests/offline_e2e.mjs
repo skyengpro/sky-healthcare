@@ -1,21 +1,24 @@
 // Offline test: use the app with the network cut, reconnect, and check on the server that everything arrived once.
-//   node tests/offline_e2e.mjs <site-url> <staff-email> <staff-pw>
-// The staff user's language must be English. Needs puppeteer-core and Chrome (CHROME=/path to override).
+//   node tests/offline_e2e.mjs <site-url> <accounts.json>
+// Uses the all_round account (doctor, nurse and stock manager at once, so one device queues every kind of change) and the
+// admin account of the same center. Their language must be English. Needs puppeteer-core and Chrome (CHROME=/path to override).
 //
 //  A. offline: patient, consultation, medicine, stock. Each shows at once, still shows after a reload, and is sent once.
 //  B. a change the server refuses is kept with its reason and can be discarded.
 //  C. the server answers with an error: the change is kept and sent again, then goes through.
 //  D. (runs first) slow connection: the copy kept on the device is shown without waiting for the server.
-import { start, sleep, text, clickText, fillLabel, serverClient } from './offline_helpers.mjs'
+import { accounts, prepare, start, sleep, text, clickText, fillLabel, serverClient } from './offline_helpers.mjs'
 
-const [SITE, S_USER, S_PW] = process.argv.slice(2)
+const SITE = process.argv[2]
 let fails = 0
 const check = (label, ok, extra = '') => {
   console.log(ok ? 'PASS' : 'FAIL', label, extra)
   if (!ok) fails++
 }
+const server = await serverClient(SITE, accounts.all_round.email, accounts.all_round.password)
+const admin = await serverClient(SITE, accounts.admin.email, accounts.admin.password)
+await prepare(server)
 const { b, p } = await start()
-const server = await serverClient(SITE, S_USER, S_PW)
 const api = (m, q = '') => p.evaluate(async (m, q) => (await (await fetch('/api/method/sky_healthcare.' + m + q)).json()).message, m, q)
 const outbox = () => p.evaluate(() => new Promise((res) => { const r = indexedDB.open('sky_healthcare'); r.onsuccess = () => { const q = r.result.transaction('outbox').objectStore('outbox').getAll(); q.onsuccess = () => res((q.result || []).sort((a, b) => (a.order || a.at) - (b.order || b.at))) } }))
 const drain = async (n = 40) => { for (let i = 0; i < n && (await outbox()).filter((x) => x.status === 'waiting' || x.status === 'sending').length; i++) await sleep(1000) }
@@ -143,7 +146,7 @@ await fillLabel(p, 'Quantity received', '5')
 await pickDate('5 Nov 2028')
 await clickText(p, 'Add stock', 'button', '*[@role="dialog"]'); await sleep(1000)
 check('refused: the stock shows offline', (await outbox()).length === 1)
-await server.call('delete_medicine', { code: GONE }) // while the page is offline, the medicine is removed
+await admin.call('delete_medicine', { code: GONE }) // while the page is offline, the medicine is removed
 await p.setOfflineMode(false)
 for (let i = 0; i < 30 && !(await outbox()).some((x) => x.status === 'failed'); i++) await sleep(1000)
 const refused = (await outbox()).find((x) => x.status === 'failed')

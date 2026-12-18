@@ -7,7 +7,7 @@ export const alerts = reactive({ data: null, loading: false })
 export const alertCount = computed(() => {
   const d = alerts.data
   if (!d) return 0
-  return (d.expired.length ? 1 : 0) + (d.low.length ? 1 : 0) + (d.expiring.length ? 1 : 0) + (d.pending.length ? 1 : 0) + d.unread
+  return (d.expired.length ? 1 : 0) + (d.low.length ? 1 : 0) + (d.expiring.length ? 1 : 0) + (d.pending.length ? 1 : 0) + (d.issues?.length ? 1 : 0) + d.unread
 })
 
 export async function loadAlerts() {

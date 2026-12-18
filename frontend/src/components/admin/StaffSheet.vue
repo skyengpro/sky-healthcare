@@ -29,6 +29,10 @@
             </span>
           </button>
         </div>
+        <div v-if="confirmManager" class="mt-3 rounded-[12px] bg-warn-soft px-3.5 py-3">
+          <FormControl v-model="form.confirm_admin" type="checkbox" :label="t('Also center manager at {0}', centerLabel(form.center))" />
+          <p class="mt-1 text-[12.5px] text-ink-soft">{{ t('This role gives authority over the new center. Confirm it, or remove the role.') }}</p>
+        </div>
       </div>
       <FormControl v-model="form.password" type="password" size="lg" variant="outline" :required="!person"
         :label="person ? t('New password (leave empty to keep)') : t('Password')"
@@ -36,11 +40,19 @@
       <FormControl v-if="person" v-model="form.enabled" type="checkbox" :label="t('Can log in')" />
 
       <div v-if="person && history.length">
-        <div class="mb-2 text-[13px] font-semibold text-ink">{{ t('Centers worked at') }}</div>
+        <div class="mb-2 text-[13px] font-semibold text-ink">{{ t('Centers and roles over time') }}</div>
         <ol class="space-y-1.5">
-          <li v-for="(h, i) in history" :key="i" class="flex items-center justify-between gap-3 rounded-[12px] bg-paper px-3.5 py-2.5 text-[13px]">
-            <span class="font-medium text-ink">{{ centerLabel(h.health_center) }}</span>
-            <span class="text-ink-mute tabular">{{ date(h.from_datetime) }} → {{ h.to_datetime ? date(h.to_datetime) : t('now') }}</span>
+          <li v-for="(h, i) in history" :key="i" class="rounded-[12px] bg-paper px-3.5 py-2.5 text-[13px]">
+            <div class="flex items-start justify-between gap-3">
+              <span class="font-medium text-ink">{{ h.kind === 'roles' ? t('Roles changed') : centerLabel(h.health_center) }}</span>
+              <span class="shrink-0 text-ink-mute tabular">
+                {{ h.kind === 'roles' ? date(h.at) : `${date(h.from_datetime)} → ${h.to_datetime ? date(h.to_datetime) : t('now')}` }}
+              </span>
+            </div>
+            <div v-if="h.roles?.length" class="text-ink-soft">{{ t('Roles on arrival: {0}', roleNames(h.roles)) }}</div>
+            <div v-if="h.added?.length" class="text-ink-soft">{{ t('Given: {0}', roleNames(h.added)) }}</div>
+            <div v-if="h.removed?.length" class="text-ink-soft">{{ t('Taken away: {0}', roleNames(h.removed)) }}</div>
+            <div v-if="h.by" class="text-[12.5px] text-ink-mute">{{ t('By {0}', h.by) }}</div>
           </li>
         </ol>
       </div>
@@ -62,7 +74,7 @@ import { FormControl, toast } from 'frappe-ui'
 import Sheet from '@/components/Sheet.vue'
 import Btn from '@/components/Btn.vue'
 import { get, post } from '@/api'
-import { N, roleLabel, roleText } from '@/admin'
+import { N, needsManagerConfirm, roleLabel, roleText } from '@/admin'
 import { date } from '@/format'
 import { t } from '@/i18n'
 import { session } from '@/session'
@@ -79,14 +91,20 @@ const openCenters = computed(() => props.centers.filter((c) => c.enabled))
 const centerLabel = (name) => props.centers.find((c) => c.name === name)?.center_name || name
 const moving = computed(() => props.person?.center && form.center && form.center !== props.person.center)
 
+const confirmManager = computed(() => needsManagerConfirm(props.person, form))
+const roleNames = (roles) => roles.map((r) => t(roleLabel(r))).join(', ')
+
 const toggle = (r) => (form.roles = form.roles.includes(r) ? form.roles.filter((x) => x !== r) : [...form.roles, r])
+
+// a confirmation is for one center: choosing another asks again
+watch(() => form.center, () => (form.confirm_admin = false))
 
 watch(() => props.open, async (open) => {
   if (!open) return
   const p = props.person
   Object.assign(form, p
-    ? { full_name: p.full_name, email: p.email || p.name, center: p.center || '', roles: [...p.roles], password: '', enabled: !!p.enabled }
-    : { full_name: '', email: '', center: props.center || '', roles: ['Clinic Staff'], password: '', enabled: true })
+    ? { full_name: p.full_name, email: p.email || p.name, center: p.center || '', roles: [...p.roles], password: '', enabled: !!p.enabled, confirm_admin: false }
+    : { full_name: '', email: '', center: props.center || '', roles: [], password: '', enabled: true, confirm_admin: false })
   error.value = ''
   history.value = []
   if (p) history.value = (await get(N('staff_history'), { email: p.name }).catch(() => [])) || []
@@ -98,11 +116,15 @@ async function save() {
   if (!form.center) return (error.value = t('Please choose an open health center'))
   if (!form.roles.length) return (error.value = t('Please choose at least one role'))
   if (!props.person && !form.password) return (error.value = t('Please set a password.'))
+  if (confirmManager.value && !form.confirm_admin) {
+    return (error.value = t('Please confirm that this person also manages the new center, or remove that role.'))
+  }
   saving.value = true
   try {
     const res = await post(N('save_staff'), {
       email: form.email, full_name: form.full_name, center: form.center, roles: form.roles,
       password: form.password || undefined, enabled: form.enabled ? 1 : 0,
+      confirm_admin: confirmManager.value && form.confirm_admin ? 1 : 0,
     })
     toast.success(res.moved && props.person ? t('{0} moved to {1}', form.full_name, centerLabel(form.center))
       : props.person ? t('Saved') : t('{0} can now log in', form.full_name))

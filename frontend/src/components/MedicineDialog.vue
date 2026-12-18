@@ -12,7 +12,7 @@
           <button type="button" class="inline-flex items-center gap-1 text-[12.5px] font-medium text-apo hover:underline" @click="newCat.open = true">
             <span class="lucide-plus size-3.5" />{{ t('New category') }}
           </button>
-          <button v-if="session.isAdmin && form.category" type="button"
+          <button v-if="can('catalogue.delete') && form.category" type="button"
             class="inline-flex items-center gap-1 text-[12.5px] font-medium text-alert hover:underline" @click="delCat.confirm = true">
             <span class="lucide-trash-2 size-3.5" />{{ t('Delete this category') }}
           </button>
@@ -40,7 +40,7 @@
         :description="t('You are alerted when stock falls to this level.')" />
       <FormControl variant="outline" v-model="form.location" :label="t('Storage location')" size="lg" :placeholder="t('e.g. Shelf A2')" />
 
-      <template v-if="!editing">
+      <template v-if="!editing && can('stock.receive')">
         <div class="col-span-2 mt-1 flex items-center gap-3">
           <div class="h-px flex-1 bg-outline-gray-1" />
           <span class="text-xs font-medium uppercase tracking-wide text-ink-gray-5">{{ t('Starting stock (optional)') }}</span>
@@ -72,7 +72,7 @@ import { get, post, write, ApiError } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
 import { num, today } from '@/format'
-import { session } from '@/session'
+import { can, session } from '@/session'
 import { kindOf, OPTIONS, WORDS } from '@/kinds'
 import { ui, changed, openAddStock } from '@/ui'
 
@@ -171,7 +171,7 @@ async function save() {
     changed()
     if (!editing.value) router.push({ name: 'medicine', params: { code: res.code } })
   } catch (e) {
-    if (e instanceof ApiError && e.type === 'DuplicateEntryError') {
+    if (e instanceof ApiError && e.type === 'DuplicateEntryError' && can('stock.receive')) {
       ui.medicine.open = false
       dialog.confirm({
         title: t(WORDS[known ? kindOf(known) : ui.medicine.kind].exists),
@@ -179,7 +179,7 @@ async function save() {
         confirmLabel: t('Add stock'),
         onConfirm: () => openAddStock(known?.code || form.name.trim(), known ? kindOf(known) : ui.medicine.kind),
       })
-    } else error.value = e.message
+    } else error.value = e.message || t(WORDS[ui.medicine.kind].exists)
   } finally {
     saving.value = false
   }

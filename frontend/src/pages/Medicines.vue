@@ -2,9 +2,9 @@
   <div>
     <PageHeader :eyebrow="t('Inventory')" :title="t('Medicines / consumables')" :subtitle="rows ? t('{0} products on your list', rows.length) : ''">
       <template #actions>
-        <Btn icon="lucide-package-plus" :label="t('Add stock')" @click="openAddStock(null, kind || 'medicine')" />
-        <Btn icon="lucide-package" :label="t('New consumable')" @click="openMedicine(null, 'consumable')" />
-        <Btn variant="primary" icon="lucide-plus" :label="t('New medicine')" @click="openMedicine()" />
+        <Btn v-if="can('stock.receive')" icon="lucide-package-plus" :label="t('Add stock')" @click="openAddStock(null, kind || 'medicine')" />
+        <Btn v-if="can('catalogue.edit')" icon="lucide-package" :label="t('New consumable')" @click="openMedicine(null, 'consumable')" />
+        <Btn v-if="can('catalogue.edit')" variant="primary" icon="lucide-plus" :label="t('New medicine')" @click="openMedicine()" />
       </template>
     </PageHeader>
 
@@ -44,7 +44,7 @@
     <div v-else-if="!filtered.length" class="surface">
       <EmptyState :icon="kind === 'consumable' ? 'lucide-package' : 'lucide-pill'" :title="narrowed ? t('Nothing matches') : kind === 'consumable' ? t('No consumables yet') : t('No medicines yet')"
         :text="narrowed ? t('Try another search or filter.') : kind === 'consumable' ? t('Add your first consumable to start tracking stock.') : t('Add your first medicine to start tracking stock.')">
-        <Btn v-if="!narrowed" variant="primary" icon="lucide-plus" :label="t(WORDS[kind || 'medicine'].new)" @click="openMedicine(null, kind || 'medicine')" />
+        <Btn v-if="!narrowed && can('catalogue.edit')" variant="primary" icon="lucide-plus" :label="t(WORDS[kind || 'medicine'].new)" @click="openMedicine(null, kind || 'medicine')" />
       </EmptyState>
     </div>
     <template v-else>
@@ -81,7 +81,7 @@
               </td>
               <td class="px-3 py-4"><StatusBadge :status="m.status" /></td>
               <td class="py-4 pl-3 pr-6">
-                <Btn size="sm" icon="lucide-plus" :label="t('Stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
+                <Btn v-if="can('stock.receive')" size="sm" icon="lucide-plus" :label="t('Stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
               </td>
             </tr>
           </tbody>
@@ -110,7 +110,7 @@
           </div>
           <div class="mt-3.5 flex items-center justify-between gap-3 border-t border-line/70 pt-3">
             <span class="truncate text-[12px] text-ink-mute">{{ m.location || '' }}</span>
-            <Btn size="sm" icon="lucide-plus" :label="t('Add stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
+            <Btn v-if="can('stock.receive')" size="sm" icon="lucide-plus" :label="t('Add stock')" @click.stop="openAddStock(m.code, kindOf(m))" />
           </div>
         </li>
       </ul>
@@ -137,6 +137,7 @@ import { t } from '@/i18n'
 import { num } from '@/format'
 import { session } from '@/session'
 import { kindOf, KINDS, OPTIONS, WORDS } from '@/kinds'
+import { can } from '@/session'
 import { ui, openAddStock, openMedicine } from '@/ui'
 
 const route = useRoute()

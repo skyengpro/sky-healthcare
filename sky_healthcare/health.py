@@ -21,15 +21,19 @@ from frappe.query_builder import Order
 from frappe.query_builder.functions import Max
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
-from sky_healthcare import centers, lab
+from sky_healthcare import centers, lab, rbac
 from sky_healthcare.api import (
+	TREATMENT_REASON,
 	_allocate,
 	_company,
 	_existing,
 	_in_store,
+	_is_admin,
 	_limit,
 	_owner,
-	_require_staff,
+	_reads,
+	_require,
+	_roles,
 	_submit,
 	_user_names,
 	_warehouse,
@@ -37,7 +41,8 @@ from sky_healthcare.api import (
 )
 from sky_healthcare.plain_text import escape, unescape
 
-PROCEDURE_REASON = "Used in a procedure"
+ASSIGNED_DOCTOR = "custom_assigned_doctor"
+PROCEDURE_REASON = TREATMENT_REASON
 PROCEDURE_GROUP = "Clinical Procedures"
 GENDERS = ["Female", "Male"]
 BLOOD_GROUPS = [
@@ -207,15 +212,23 @@ def _patient_row(p):
 	return p
 
 
+def _with_doctor(rows):
+	"""Add the name of each patient's assigned doctor."""
+	names = _user_names(r.assigned_doctor for r in rows)
+	for r in rows:
+		r.assigned_doctor_name = names.get(r.assigned_doctor) if r.assigned_doctor else None
+	return rows
+
+
 @frappe.whitelist()
+@_reads("patient.read")
 def patients(search: str | None = None):
 	"""Patients, most recent first, with their number of procedures and the date of the last one."""
-	_require_staff()
 	_require_health()
 	rows = frappe.db.sql(
 		"""
 		select p.name, p.patient_name, p.first_name, p.last_name, p.sex, p.dob, p.mobile, p.blood_group, p.creation,
-			p.inpatient_status,
+			p.inpatient_status, p.custom_assigned_doctor as assigned_doctor,
 			(select count(*) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as procedures,
 			(select max(cp.start_date) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as last_visit
 		from `tabPatient` p
@@ -227,12 +240,12 @@ def patients(search: str | None = None):
 		{"s": f"%{search}%" if search else None, "center": centers.name()},
 		as_dict=True,
 	)
-	return [_patient_row(r) for r in rows]
+	return _with_doctor([_patient_row(r) for r in rows])
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def patient(name: str):
-	_require_staff()
 	_require_health()
 	centers.check("Patient", name)
 	p = frappe.db.get_value(
@@ -251,10 +264,14 @@ def patient(name: str):
 			"medical_history",
 			"creation",
 			"owner",
+			ASSIGNED_DOCTOR,
 		],
 		as_dict=True,
 	)
-	_patient_row(p)
+	p.assigned_doctor = p.pop(ASSIGNED_DOCTOR)
+	_with_doctor([_patient_row(p)])
+	p.can_edit = _may_edit_patient(p.assigned_doctor)
+	p.can_assign = _may_assign_patient(p.assigned_doctor)
 	p.allergies, p.medical_history = unescape(p.allergies), unescape(p.medical_history)
 	p.procedures = procedures(patient=name)
 	p.consultations = consultations(patient=name)
@@ -270,7 +287,7 @@ def patient(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("patient.create", "patient.edit")
 def save_patient(
 	first_name: str,
 	sex: str,
@@ -283,8 +300,13 @@ def save_patient(
 	name: str | None = None,
 	client_id: str | None = None,
 ):
-	"""Register a patient in Frappe Health, or update one when `name` is given."""
+	"""Register a patient in Frappe Health, or update one when `name` is given.
+
+	A nurse or a doctor registers. Only the doctor the patient is assigned to edits. A doctor who
+	registers a patient is assigned to them; a nurse's patient waits for a doctor or the administrator.
+	"""
 	_require_health()
+	_require("patient.edit" if name else "patient.create")
 	if not name and (done := _by_client_id("Patient", client_id)):
 		return {"name": done, "patient_name": frappe.db.get_value("Patient", done, "patient_name")}
 	first_name = (first_name or "").strip()
@@ -308,15 +330,99 @@ def save_patient(
 	}
 	if name:
 		centers.check("Patient", name)
+		# held until commit, so the patient cannot be handed over halfway through this change
+		assigned = frappe.db.get_value("Patient", name, ASSIGNED_DOCTOR, for_update=True)
+		if not _may_edit_patient(assigned):
+			frappe.throw(
+				_("Only the doctor assigned to this patient can change their file."), frappe.PermissionError
+			)
 		doc = frappe.get_doc("Patient", name)
 		doc.update(fields)
 		doc.save(ignore_permissions=True)
 	else:
+		doctor = _owner() if rbac.can("patient.edit") else None
 		doc = frappe.get_doc(
-			{"doctype": "Patient", "custom_client_id": client_id, centers.FIELD: centers.name(), **fields}
+			{
+				"doctype": "Patient",
+				"custom_client_id": client_id,
+				centers.FIELD: centers.name(),
+				ASSIGNED_DOCTOR: doctor,
+				**fields,
+			}
 		)
 		doc.insert(ignore_permissions=True)
 	return {"name": doc.name, "patient_name": doc.patient_name}
+
+
+# ------------------------------------------------------------------ assigned doctor
+
+
+def _may_edit_patient(assigned_doctor):
+	return rbac.can("patient.edit") and bool(assigned_doctor) and assigned_doctor == _owner()
+
+
+def _may_assign_patient(assigned_doctor):
+	"""The clinic administrator always; a doctor for their own patients and for patients nobody has."""
+	if not rbac.can("patient.assign"):
+		return False
+	return _is_admin() or not assigned_doctor or assigned_doctor == _owner()
+
+
+def center_doctors():
+	"""Enabled doctors of the caller's center: [{name, full_name}]."""
+	return frappe.db.sql(
+		"""select distinct u.name, u.full_name from `tabUser` u
+		join `tabHas Role` hr on hr.parent = u.name and hr.parenttype = 'User'
+		where hr.role = %(role)s and u.enabled = 1 and u.custom_health_center = %(center)s
+		order by u.full_name""",
+		{"role": rbac.DOCTOR, "center": centers.name()},
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+@_reads("patient.assign")
+def patient_assignments(search: str | None = None):
+	"""Patients and their assigned doctor, to hand patients over. Those without a doctor come first.
+
+	Gives names only: the clinic administrator uses it without reading patient files.
+	"""
+	_require_health()
+	rows = frappe.db.sql(
+		"""select p.name, p.patient_name, p.custom_assigned_doctor as assigned_doctor
+		from `tabPatient` p
+		where p.status = 'Active' and p.custom_health_center = %(center)s
+			and (%(s)s is null or p.patient_name like %(s)s or p.name like %(s)s)
+		order by ifnull(p.custom_assigned_doctor, '') <> '', p.patient_name limit 500""",
+		{"s": f"%{search}%" if search else None, "center": centers.name()},
+		as_dict=True,
+	)
+	for r in _with_doctor(rows):
+		r.can_assign = _may_assign_patient(r.assigned_doctor)
+	return {"patients": rows, "doctors": center_doctors()}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("patient.assign")
+def assign_patient(patient: str, doctor: str | None = None):
+	"""Give a patient to a doctor of the center. Only the clinic administrator leaves a patient without one."""
+	_require_health()
+	centers.check("Patient", patient)
+	assigned = frappe.db.get_value("Patient", patient, ASSIGNED_DOCTOR, for_update=True)
+	if not _may_assign_patient(assigned):
+		frappe.throw(
+			_("Only the assigned doctor or the clinic administrator can hand over this patient."),
+			frappe.PermissionError,
+		)
+	if doctor and doctor not in {d.name for d in center_doctors()}:
+		frappe.throw(_("Please choose a doctor of this center"))
+	if not doctor and not _is_admin():
+		frappe.throw(_("Please choose the doctor who takes over this patient"))
+	if (doctor or None) != (assigned or None):
+		doc = frappe.get_doc("Patient", patient)
+		doc.set(ASSIGNED_DOCTOR, doctor or None)
+		doc.save(ignore_permissions=True)  # Patient keeps its change history, so the handover is traced
+	return {"patient": patient, "doctor": doctor or None}
 
 
 # ------------------------------------------------------------------ procedure templates
@@ -366,8 +472,8 @@ def _item_rows(parent, parenttype):
 
 
 @frappe.whitelist()
+@_reads("center.use")
 def procedure_templates(include_disabled: int | bool | str = 0):
-	_require_staff()
 	_require_health()
 	filters = {} if cint(include_disabled) else {"disabled": 0}
 	rows = frappe.get_all(
@@ -399,7 +505,7 @@ def _by_client_id(doctype, client_id):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("treatment_type.edit")
 def save_procedure_template(
 	template: str,
 	items: list | str,
@@ -504,9 +610,9 @@ def _procedure_rows(filters, limit=100):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def procedures(patient: str | None = None, status: str | None = None, limit: int | str = 100):
 	"""Recorded procedures, newest first (cancelled ones included). status: planned | done | cancelled."""
-	_require_staff()
 	_require_health()
 	filters = {"docstatus": ["in", [1, 2]], centers.FIELD: centers.name()}
 	if patient:
@@ -573,7 +679,7 @@ def _complete(cp):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("treatment.record")
 def record_procedure(
 	patient: str,
 	template: str,
@@ -652,7 +758,7 @@ def record_procedure(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("treatment.record")
 def complete_procedure(name: str, date: str | None = None):
 	"""Finish a planned procedure: its medicines leave the store now.
 
@@ -673,9 +779,9 @@ def complete_procedure(name: str, date: str | None = None):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("treatment.record")
 def cancel_procedure(name: str, reason: str | None = None):
-	"""Cancel a procedure (clinic staff and administrators).
+	"""Cancel a procedure (doctors and nurses).
 
 	A planned one is simply cancelled. A completed one needs a reason: its stock movement is cancelled
 	too, so the medicines go back into the same batches. The original movement stays in the history,
@@ -712,19 +818,29 @@ DURATIONS = ["1 Day", "2 Day", "3 Day", "5 Day", "1 Week", "2 Week", "1 Month"]
 VITALS = ("temperature", "pulse", "respiratory_rate", "bp_systolic", "bp_diastolic", "weight", "height")
 
 
-def sync_practitioner(user):
-	"""Every app user is also a Healthcare Practitioner, so any of them can run a consultation.
+def _holds_role(user, roles):
+	return bool(
+		frappe.db.exists("Has Role", {"parent": user, "parenttype": "User", "role": ["in", list(roles)]})
+	)
 
+
+def sync_practitioner(user):
+	"""Doctors and nurses are also Healthcare Practitioners in Frappe Health.
+
+	Anyone else keeps a practitioner they had, set to Disabled, because past records link to it.
 	Called when a user is created or changed in the app, and for all app users on update.
 	"""
 	if not has_health() or not frappe.db.exists("User", user):
 		return None
 	u = frappe.db.get_value("User", user, ["first_name", "last_name", "full_name", "enabled"], as_dict=True)
-	status = "Active" if u.enabled else "Disabled"
+	clinical = _holds_role(user, rbac.CLINICAL_ROLES)
+	status = "Active" if u.enabled and clinical else "Disabled"
 	name = frappe.db.get_value("Healthcare Practitioner", {"user_id": user}, "name")
 	if name:
 		frappe.db.set_value("Healthcare Practitioner", name, "status", status)
 		return name
+	if not clinical:
+		return None
 	doc = frappe.get_doc(
 		{
 			"doctype": "Healthcare Practitioner",
@@ -739,12 +855,17 @@ def sync_practitioner(user):
 
 
 def sync_all_practitioners():
-	users = frappe.get_all(
-		"Has Role",
-		filters={"role": ["in", ["Clinic Staff", "Clinic Admin"]], "parenttype": "User"},
-		pluck="parent",
+	"""Practitioners of the app's people only: one used in the Desk alone keeps the status it was given there."""
+	users = set(
+		frappe.get_all(
+			"Has Role",
+			filters={"role": ["in", list(rbac.CENTER_ROLES)], "parenttype": "User"},
+			pluck="parent",
+		)
 	)
-	for user in set(users):
+	# someone of a center who lost every role keeps a practitioner that must be disabled too
+	users.update(frappe.get_all("User", filters={centers.FIELD: ["is", "set"]}, pluck="name"))
+	for user in users:
 		try:
 			sync_practitioner(user)
 		except Exception:
@@ -756,7 +877,7 @@ def _check_practitioner(practitioner):
 	user = frappe.db.get_value(
 		"Healthcare Practitioner", {"name": practitioner, "status": "Active"}, "user_id"
 	)
-	if not user or centers.user_center(user) != centers.name():
+	if not user or centers.user_center(user) != centers.name() or not _holds_role(user, (rbac.DOCTOR,)):
 		frappe.throw(_("Please choose the doctor for this consultation"))
 
 
@@ -821,15 +942,18 @@ def open_all_practitioner_records():
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def practitioners():
 	"""Doctors who can be chosen for an appointment or a consultation."""
-	_require_staff()
 	_require_health()
 	rows = frappe.db.sql(
 		"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
-		where hp.status = 'Active' and u.custom_health_center = %s order by hp.practitioner_name asc""",
-		centers.name(),
+		where hp.status = 'Active' and u.custom_health_center = %s
+			and exists (select 1 from `tabHas Role` r
+				where r.parent = u.name and r.parenttype = 'User' and r.role = %s)
+		order by hp.practitioner_name asc""",
+		(centers.name(), rbac.DOCTOR),
 		as_dict=True,
 	)
 	me = frappe.session.user
@@ -854,9 +978,9 @@ def _named(doctype, field, names):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def suggestions(kind: str):
 	"""Names already used for symptoms (kind=symptoms) or diagnoses (kind=diagnoses): helps typing."""
-	_require_staff()
 	_require_health()
 	table, field = (
 		("Patient Encounter Symptom", "complaint")
@@ -966,7 +1090,7 @@ def _save_vitals(doc, vitals, finish):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("consultation.write")
 def save_consultation(
 	patient: str,
 	name: str | None = None,
@@ -1057,7 +1181,7 @@ def save_consultation(
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("consultation.write")
 def update_consultation(
 	name: str,
 	practitioner: str | None = None,
@@ -1111,6 +1235,85 @@ def _edit_vitals(doc, vitals):
 	vs.save()
 
 
+VITAL_LABELS = {
+	"temperature": "Temperature",
+	"pulse": "Pulse",
+	"respiratory_rate": "Breathing",
+	"bp_systolic": "Blood pressure, high",
+	"bp_diastolic": "Blood pressure, low",
+	"weight": "Weight",
+	"height": "Height",
+}
+
+
+def _clean_vitals(vitals):
+	"""Readings typed outside a consultation: checked like those of a consultation, and each above 0."""
+	data = _vital_values(vitals)
+	for key, value in data.items():
+		if flt(value) <= 0:
+			frappe.throw(_("{0} must be a number above 0").format(_(VITAL_LABELS[key])))
+	return data
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("vitals.write")
+def save_vitals(
+	patient: str,
+	vitals: dict | str | None = None,
+	date: str | None = None,
+	time: str | None = None,
+	client_id: str | None = None,
+):
+	"""Record vital signs outside a consultation, for example on a nurse's round. The reading is final."""
+	_require_health()
+	if done := _by_client_id("Vital Signs", client_id):
+		return {"name": done, "duplicate": True}
+	centers.check("Patient", patient, "Patient")
+	data = _clean_vitals(_loads(vitals))
+	if not data:
+		frappe.throw(_("Please enter at least one vital sign"))
+	day = getdate(date or nowdate())
+	if day > getdate(nowdate()):
+		frappe.throw(_("The date cannot be in the future"))
+	vs = frappe.get_doc(
+		{
+			"doctype": "Vital Signs",
+			"patient": patient,
+			"signs_date": day,
+			"signs_time": time or nowtime_str(),
+			"naming_series": "HLC-VTS-.YYYY.-",
+			"company": _company(),
+			"custom_client_id": client_id,
+			**data,
+		}
+	)
+	vs.flags.ignore_permissions = True
+	vs.insert()
+	vs.submit()
+	return {"name": vs.name}
+
+
+@frappe.whitelist(methods=["POST"])
+@_writes("vitals.write")
+def cancel_vitals(name: str):
+	"""Take back a reading entered by mistake. Readings taken in a consultation change with the consultation."""
+	_require_health()
+	centers.check("Vital Signs", name, "Vital signs")
+	vs = frappe.get_doc("Vital Signs", name, for_update=True)
+	if vs.docstatus == 2:
+		return {"name": name}  # already cancelled
+	if vs.encounter:
+		frappe.throw(_("Change these vital signs from their consultation"))
+	if vs.owner != _owner() and rbac.DOCTOR not in _roles():
+		frappe.throw(
+			_("Only the person who recorded these vital signs or a doctor can cancel them."),
+			frappe.PermissionError,
+		)
+	vs.flags.ignore_permissions = True
+	vs.cancel()
+	return {"name": name}
+
+
 def _hhmm(value):
 	"""A Time field is read as a timedelta, whose text has no leading zero ("9:05:00")."""
 	return str(value).zfill(8)[:5] if value is not None else ""
@@ -1127,7 +1330,7 @@ def _loads(value):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("consultation.write")
 def discard_consultation(name: str):
 	"""Delete a draft consultation. A finished one stays in the file."""
 	_require_health()
@@ -1167,8 +1370,8 @@ def _consultation_row(r):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def consultations(patient: str | None = None, limit: int | str = 100):
-	_require_staff()
 	_require_health()
 	filters = {"docstatus": ["<", 2], centers.FIELD: centers.name()}
 	if patient:
@@ -1216,19 +1419,26 @@ def _vitals_rows(filters):
 			"bmi",
 			"docstatus",
 			"encounter",
+			"owner",
 		],
 		order_by="signs_date desc, signs_time desc",
 		limit=50,
 	)
+	names = _user_names(r.owner for r in rows)
+	me, doctor = _owner(), rbac.DOCTOR in _roles()
 	for r in rows:
 		r.bp = r.bp or (f"{r.bp_systolic}/{r.bp_diastolic}" if r.bp_systolic and r.bp_diastolic else "")
+		r.by = names.get(r.owner, r.owner)
+		r.can_cancel = (
+			not r.encounter and r.docstatus == 1 and rbac.can("vitals.write") and (r.owner == me or doctor)
+		)
 	return rows
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def consultation(name: str):
 	"""One consultation with everything the doctor wrote and ordered."""
-	_require_staff()
 	_require_health()
 	centers.check("Patient Encounter", name, "Consultation")
 	r = frappe.db.get_value(
@@ -1299,9 +1509,9 @@ def consultation(name: str):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def prescriptions(patient: str | None = None, limit: int | str = 100):
 	"""Medicines a doctor prescribed (Medication Requests). They do not move stock."""
-	_require_staff()
 	_require_health()
 	filters = {"docstatus": ["<", 2], centers.FIELD: centers.name()}
 	if patient:
@@ -1351,17 +1561,21 @@ def prescriptions(patient: str | None = None, limit: int | str = 100):
 	return rows
 
 
-@frappe.whitelist()
-def treatments_requested(patient: str | None = None):
-	"""Treatments a doctor asked for in a consultation and that nobody has recorded yet."""
-	_require_staff()
-	_require_health()
-	filters = {
+def _requested_filters():
+	return {
 		"docstatus": 1,
 		"template_dt": "Clinical Procedure Template",
 		"status": ["like", "active%"],
 		centers.FIELD: centers.name(),
 	}
+
+
+@frappe.whitelist()
+@_reads("patient.read")
+def treatments_requested(patient: str | None = None):
+	"""Treatments a doctor asked for in a consultation and that nobody has recorded yet."""
+	_require_health()
+	filters = _requested_filters()
 	if patient:
 		filters["patient"] = patient
 	rows = frappe.get_all(
@@ -1385,9 +1599,13 @@ def treatments_requested(patient: str | None = None):
 
 
 def care_summary():
-	"""Numbers, hospital stays and latest procedures of this center for the dashboard."""
+	"""Numbers, hospital stays and latest procedures of this center for the dashboard.
+
+	Someone who may not read patient files (a clinic administrator) gets the numbers without the lists.
+	"""
 	from sky_healthcare import inpatient
 
+	clinical = rbac.can("patient.read")
 	center = centers.name()
 	month = nowdate()[:8] + "01"
 	week = frappe.utils.add_days(nowdate(), -6)
@@ -1415,10 +1633,10 @@ def care_summary():
 			}
 			for i in range(7)
 		],
-		"recent": _procedure_rows({"docstatus": 1, **mine}, limit=5),
-		"consultations": consultations(limit=5),
-		"hospital": inpatient.summary(),
-		"requested": len(treatments_requested()),
+		"recent": _procedure_rows({"docstatus": 1, **mine}, limit=5) if clinical else [],
+		"consultations": consultations(limit=5) if clinical else [],
+		"hospital": inpatient.summary(names=clinical),
+		"requested": frappe.db.count("Service Request", _requested_filters()),
 		"top_templates": frappe.db.sql(
 			"""select procedure_template as name, count(*) as n from `tabClinical Procedure`
 			where docstatus = 1 and status = 'Completed' and start_date >= %s and custom_health_center = %s

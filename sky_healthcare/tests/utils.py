@@ -42,9 +42,15 @@ def admin_in_center(test_class, center=None):
 	test_class.addClassCleanup(stack.close)
 
 
-def make_staff(role="Clinic Staff", center=None):
+# a person who does every job of a center except administration, as Clinic Staff did before the roles split
+ALL_ROUND = ["Clinic Doctor", "Clinic Nurse", "Clinic Stock Manager"]
+
+
+def make_staff(role=None, center=None):
+	"""A center user with `role` (a role or a list), all-round staff by default."""
+	roles = ALL_ROUND if role is None else role if isinstance(role, list) else [role]
 	email = f"{frappe.generate_hash(length=10)}@example.com"
-	network.save_staff(email=email, full_name="Test Staff", roles=[role], center=center or default_center())
+	network.save_staff(email=email, full_name="Test Staff", roles=roles, center=center or default_center())
 	return email
 
 
@@ -81,6 +87,12 @@ def receive(medicine, days_to_expiry=300, qty=10):
 		expiry=add_days(nowdate(), days_to_expiry),
 		lot=frappe.generate_hash(length=10),
 	)
+
+
+def issue(medicine, qty, reason="Damaged stock", user=None, center=None):
+	"""Take stock out the way the app does: `user` asks, another person approves. Returns the approval."""
+	request = run_as(user or "Administrator", api.give_out, medicine=medicine, qty=qty, reason=reason)
+	return run_as(make_staff("Clinic Admin", center), api.decide_issue, request["request"], "approve")
 
 
 def run_as(user, function, *args, **kwargs):

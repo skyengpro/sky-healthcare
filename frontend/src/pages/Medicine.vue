@@ -16,11 +16,11 @@
           </div>
         </template>
         <template #actions>
-          <Btn variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code, kindOf(m))" />
-          <Btn variant="ghost" icon="lucide-trash-2" :label="t('Delete')" @click="confirmDelete" />
-          <Btn icon="lucide-clipboard-list" :label="t('Request')" @click="openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1))" />
-          <Btn icon="lucide-hand-heart" :label="t('Give out')" :to="{ path: '/give-out', query: { medicine: m.code } }" />
-          <Btn variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code, kindOf(m))" />
+          <Btn v-if="can('catalogue.edit')" variant="ghost" icon="lucide-pencil" :label="t('Edit')" @click="openMedicine(m.code, kindOf(m))" />
+          <Btn v-if="can('catalogue.delete')" variant="ghost" icon="lucide-trash-2" :label="t('Delete')" @click="confirmDelete" />
+          <Btn v-if="can('purchase.request')" icon="lucide-clipboard-list" :label="t('Request')" @click="openRequest(m.code, Math.max(m.minimum * 2 - m.stock, 1))" />
+          <Btn v-if="canOpen('give-out')" icon="lucide-hand-heart" :label="t('Give out')" :to="{ path: '/give-out', query: { medicine: m.code } }" />
+          <Btn v-if="can('stock.receive')" variant="primary" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock(m.code, kindOf(m))" />
         </template>
       </PageHeader>
 
@@ -33,6 +33,10 @@
             <span class="text-[15px] text-ink-mute">{{ t(m.unit) }}</span>
           </div>
           <BlisterGauge class="mt-4" :stock="m.stock" :minimum="m.minimum" :cells="10" size="lg" />
+          <p v-if="m.waiting_out > 0" class="mt-3 flex items-center gap-1.5 text-[12.5px] text-info">
+            <span class="lucide-hourglass size-3.5 shrink-0" />
+            <component :is="seesIssues() ? 'RouterLink' : 'span'" :to="seesIssues() ? '/requests?type=out&status=pending' : undefined" :class="seesIssues() && 'hover:underline'">{{ t('Waiting to go out: {0}', num(m.waiting_out)) }}</component>
+          </p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 xl:contents">
           <div class="border-b border-line p-5 sm:border-b-0 sm:border-r md:p-6">
@@ -60,7 +64,7 @@
           <div class="font-semibold">{{ t('{0} {1} have expired', num(m.expired_qty), t(m.unit)) }}</div>
           <div class="text-alert/80">{{ t('Expired stock cannot be given to patients. Remove it from the shelf and record it as expired.') }}</div>
         </div>
-        <Btn variant="danger" size="sm" :label="t('Record as expired')" :to="{ path: '/give-out', query: { medicine: m.code, reason: 'Expired stock' } }" />
+        <Btn v-if="canOpen('give-out')" variant="danger" size="sm" :label="t('Record as expired')" :to="{ path: '/give-out', query: { medicine: m.code, reason: 'Expired stock' } }" />
       </div>
 
       <div class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
@@ -95,7 +99,7 @@
               <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-[14px] font-semibold text-ink">{{ t(x.reason) }}<span v-if="x.recipient" class="font-normal text-ink-mute"> · {{ x.recipient }}</span> <CancelledTag v-if="x.cancelled" class="ml-1 align-middle" /></div>
-                  <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ date(x.date) }} · {{ x.by }}<template v-if="x.batch"> · <span class="font-label text-[11.5px]">{{ x.batch }}</span></template></div>
+                  <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ date(x.date) }} · {{ people(x) }}<template v-if="x.batch"> · <span class="font-label text-[11.5px]">{{ x.batch }}</span></template></div>
                 </div>
                 <div class="text-right">
                   <div class="font-display text-[19px] leading-none tabular" :class="[x.direction === 'in' ? 'text-apo' : 'text-ink', x.cancelled && 'line-through opacity-50']">
@@ -127,8 +131,9 @@ import ExpiryChip from '@/components/ExpiryChip.vue'
 import BlisterGauge from '@/components/BlisterGauge.vue'
 import { get, post } from '@/api'
 import { t } from '@/i18n'
-import { date, num } from '@/format'
+import { date, num, people } from '@/format'
 import { kindOf } from '@/kinds'
+import { can, canOpen, seesIssues } from '@/session'
 import { ui, changed, openAddStock, openMedicine, openRequest } from '@/ui'
 
 const props = defineProps({ code: String })

@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 
 from sky_healthcare import centers
-from sky_healthcare.api import _limit, _require_staff, _writes
+from sky_healthcare.api import _limit, _reads, _writes
 from sky_healthcare.plain_text import escape, unescape
 
 DOCTYPE = "Lab Test Template"
@@ -118,9 +118,9 @@ def rows(tests, draft=None):
 
 
 @frappe.whitelist()
+@_reads("center.use")
 def lab_tests():
 	"""[{name, used}]: tests a doctor can ask for, the ones this center asks for most first."""
-	_require_staff()
 	_require_health()
 	names = frappe.get_all(DOCTYPE, filters={"disabled": 0}, pluck="name", order_by="name asc")
 	used = dict(
@@ -134,7 +134,7 @@ def lab_tests():
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=False)
+@_writes("treatment_type.edit")
 def add_lab_test(name: str):
 	"""Add a test to the list of every center. One that was deleted comes back."""
 	_require_health()
@@ -150,7 +150,7 @@ def add_lab_test(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(admin=True)
+@_writes("catalogue.delete")
 def delete_lab_test(name: str):
 	"""Take a test off the list of every center (administrators only). What was already asked stays in the files."""
 	_require_health()
@@ -179,9 +179,9 @@ def of_consultation(name):
 
 
 @frappe.whitelist()
+@_reads("patient.read")
 def requested(patient: str, limit: int | str = 100):
 	"""Laboratory tests asked for one patient, newest first."""
-	_require_staff()
 	_require_health()
 	centers.check("Patient", patient)
 	tests = frappe.get_all(

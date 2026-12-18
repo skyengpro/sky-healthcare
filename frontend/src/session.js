@@ -1,9 +1,10 @@
 import { reactive } from 'vue'
 import { dialog } from 'frappe-ui'
-import { get, net, clearCache, clearOutbox, flush, loadOutbox, ready } from './api'
+import { ApiError, get, net, clearCache, clearOutbox, flush, keepCopyFor, knownScope, loadOutbox, ready } from './api'
 import { prefetch } from './offline/prefetch'
 import { idb } from './offline/store'
 import { setLanguage, t } from './i18n'
+import { opens } from './permissions'
 
 export const session = reactive({
   ready: false,
@@ -12,7 +13,10 @@ export const session = reactive({
   space: 'clinic',
   center: null,
   blocked: '',
-  roles: [],
+  roles: [], // the roles a network administrator can give
+  myRoles: [],
+  // what this person may do here (sky_healthcare.rbac); the server checks again on every call
+  capabilities: [],
   isAdmin: false,
   company: null,
   currency: 'XAF',
@@ -68,14 +72,18 @@ export async function loadSession() {
     return null
   }
   try {
+    const before = await knownScope()
     const boot = await get('boot')
     if (boot?.user) {
+      await keepCopyFor(boot, before)
       Object.assign(session, {
         user: boot.user,
         space: boot.space || 'clinic',
         center: boot.center || null,
         blocked: boot.message || '',
         roles: boot.roles || [],
+        myRoles: boot.my_roles || [],
+        capabilities: boot.capabilities || [],
         isAdmin: !!boot.is_admin,
         company: boot.company,
         currency: boot.currency || 'XAF',
@@ -86,18 +94,21 @@ export async function loadSession() {
       })
       net.csrf = boot.csrf_token
       net.user = boot.user.email || boot.user.name
+      net.center = boot.center?.name || null
       net.authNeeded = false
       if (!localStorage.getItem('sky_healthcare.lang') && boot.user.language) setLanguage(boot.user.language)
       // the offline copy and the outbox are for a center's work only
       if (session.space === 'clinic') {
-        await loadOutbox()
+        await loadOutbox(before)
         flush()
         prefetch(session)
       }
     } else {
       session.user = null
     }
-  } catch {
+  } catch (e) {
+    // signed in, but with no access to the app any more: nothing of it stays readable on this device
+    if (e instanceof ApiError && e.status === 403) await clearCache()
     session.user = null
   }
   session.ready = true
@@ -125,6 +136,7 @@ export async function logout() {
   await clearOutbox()
   await clearCache()
   await idb.del('meta', 'ids')
+  await idb.del('meta', 'scope')
   if (await endSession(net.csrf)) flag.set(false)
   window.location.href = '/sky-healthcare/login'
 }
@@ -139,3 +151,8 @@ export function confirmLogout() {
     onConfirm: logout,
   })
 }
+
+export const can = (cap) => session.capabilities.includes(cap)
+/** Whether the person follows the requests to give stock out: those who ask, and those who approve. */
+export const seesIssues = () => can('issue.request') || can('issue.approve')
+export const canOpen = (page, params) => opens(session, page, params)

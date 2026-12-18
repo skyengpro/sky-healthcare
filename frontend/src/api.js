@@ -11,6 +11,7 @@
 import { reactive } from 'vue'
 import { idb } from './offline/store'
 import { overlay, isLocal, localDate } from './offline/pending'
+import { sameScope, scopeOf } from './offline/scope'
 import { changed } from './ui'
 import { t } from './i18n'
 
@@ -33,6 +34,7 @@ export const net = reactive({
   ids: {}, // local id -> real id, for records that were made offline
   csrf: null,
   user: null,
+  center: null, // where the signed-in person works: every change says in which center it was made
   authNeeded: false, // the session ended while changes were waiting: sign in again to send them
   syncedAt: 0, // when the last batch of changes was sent (drives the "all synced" message)
   wroteAt: 0, // when a change last went through (a screen must not show an older copy right after)
@@ -89,11 +91,39 @@ export async function clearCache() {
   await idb.del('meta', 'prefetchedAt')
 }
 
+const BOOT_KEY = '/api/method/sky_healthcare.api.boot'
+
+/** Whose data this device holds: noted at the last start, or read from the last start's answer (older versions). */
+export const knownScope = async () => (await idb.get('meta', 'scope')) || scopeOf(await cacheGet(BOOT_KEY))
+
+/**
+ * The server said who is signed in, where they work and what they may do. When any of it differs from
+ * `before`, the copy on the device goes: it can hold files this person may no longer read, or another center's.
+ * Only the answer of this start stays, so the app still opens with no connection.
+ */
+export async function keepCopyFor(boot, before) {
+  const now = scopeOf(boot)
+  if (!sameScope(before, now)) {
+    await clearCache()
+    await cacheSet(BOOT_KEY, boot)
+    // the real ids of records made offline can hold a patient's name; only waiting changes need them
+    if (!((await idb.all('outbox')) || []).length) {
+      net.ids = {}
+      await idb.del('meta', 'ids')
+    }
+  }
+  // noted last: if the app closes before this, the next start clears again
+  await idb.set('meta', 'scope', now)
+}
+
 /**
  * Read the waiting changes of the signed-in person from the device. Changes of someone else who used
  * this device stay where they are, hidden, and are sent only when that person signs in.
+ *
+ * `before` is the scope of the last start: a change kept by an older version of the app does not say in
+ * which center it was made, and that is where.
  */
-export async function loadOutbox() {
+export async function loadOutbox(before = null) {
   if (!net.user) return
   const all = ((await idb.all('outbox')) || []).filter((i) => i?.id).sort(byOrder)
   const here = new Map(net.outbox.map((i) => [i.id, i]))
@@ -105,7 +135,13 @@ export async function loadOutbox() {
   // changes that could not be stored are only in this tab
   const loose = net.outbox.filter((i) => i.unsaved && !mine.some((m) => m.id === i.id))
   net.outbox = [...mine, ...loose]
-  for (const i of net.outbox) if (!i.user) Object.assign(i, { user: net.user })
+  for (const i of net.outbox) {
+    if (!i.user) i.user = net.user
+    if (!i.center && before?.center && before.user === net.user) {
+      i.center = before.center
+      await store(i)
+    }
+  }
 }
 channel &&
   (channel.onmessage = () => {
@@ -295,7 +331,7 @@ export async function get(method, params = {}, { keep = true } = {}) {
   }
 }
 
-export async function post(method, data = {}, retried = false) {
+export async function post(method, data = {}, retried = false, center = net.center) {
   try {
     return await request(
       methodUrl(method),
@@ -307,6 +343,8 @@ export async function post(method, data = {}, retried = false) {
           'X-Frappe-CSRF-Token': net.csrf || '',
           // who made the change: the server refuses it if the browser now holds someone else's session
           ...(net.user ? { 'X-Sky-Healthcare-User': net.user } : {}),
+          // where it was made: the server refuses it if the person has moved to another center since
+          ...(center ? { 'X-Sky-Healthcare-Center': encodeURIComponent(center) } : {}),
         },
         body: JSON.stringify(data),
       },
@@ -314,6 +352,7 @@ export async function post(method, data = {}, retried = false) {
     )
   } catch (e) {
     if (e instanceof ApiError && e.type === 'SessionChanged') net.authNeeded = true
+    if (e instanceof ApiError && e.type === 'CenterChanged') e.message = t('This change was made in the health center where you worked before, so it cannot be recorded in the one where you work now. If this page still shows your old center, reload it.')
     // a cached page can hold an old token: fetch a fresh one once and retry
     if (!retried && e instanceof ApiError && e.type === 'CSRFTokenError') {
       const boot = await get('boot')
@@ -324,7 +363,7 @@ export async function post(method, data = {}, retried = false) {
         throw new ApiError(t('Your session ended. Please sign in again.'), 403, 'SessionChanged')
       }
       net.csrf = boot?.csrf_token
-      return post(method, data, true)
+      return post(method, data, true, center)
     }
     throw e
   }
@@ -363,6 +402,7 @@ export async function write(method, data, label, opts = {}) {
     attempts: 0,
     at: Date.now(),
     user: net.user,
+    center: net.center,
     status: 'waiting',
     order: nextOrder(),
   }
@@ -514,7 +554,7 @@ async function run() {
       }
       item.status = 'sending'
       try {
-        const res = await post(item.method, body)
+        const res = await post(item.method, body, false, item.center)
         if (item.localId && res?.[item.idField]) {
           net.ids[item.localId] = res[item.idField]
           await saveIds()

@@ -1,11 +1,22 @@
 <template>
   <div>
     <PageHeader :eyebrow="t('Ordering')" :title="t('Medical requests')"
-      :subtitle="session.isAdmin ? t('Approve or reject what your team asks for.') : t('Ask for medicines you need before ordering.')">
+      :subtitle="out ? t('What was asked to leave the store, and what was decided.') : can('purchase.decide') ? t('Approve or reject what your team asks for.') : t('Ask for medicines you need before ordering.')">
       <template #actions>
-        <Btn variant="primary" icon="lucide-plus" :label="t('New request')" @click="openRequest()" />
+        <Btn v-if="!out" variant="primary" icon="lucide-plus" :label="t('New request')" @click="openRequest()" />
+        <Btn v-else-if="canOpen('give-out')" variant="primary" icon="lucide-hand-heart" :label="t('Ask to give out')" to="/give-out" />
       </template>
     </PageHeader>
+
+    <div v-if="seesIssues()" class="mb-5 inline-flex rounded-full border border-line bg-card p-1 shadow-card">
+      <button v-for="x in kinds" :key="x.label" class="flex items-center gap-2 rounded-full px-4 py-1.5 text-[13px] font-medium transition"
+        :class="out === x.out ? 'bg-ink text-on-ink' : 'text-ink-soft hover:text-ink'" :aria-pressed="out === x.out" @click="router.replace({ query: x.out ? { type: 'out' } : {} })">
+        <span :class="x.icon" class="size-4" /> {{ t(x.label) }}
+      </button>
+    </div>
+
+    <IssueList v-if="out" />
+    <template v-else>
 
     <div class="mb-5 flex items-start gap-3 rounded-[16px] border border-line bg-card/60 px-4 py-3.5 text-[13.5px] text-ink-soft">
       <span class="lucide-info mt-0.5 size-4 shrink-0 text-apo" />
@@ -53,7 +64,7 @@
           <div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:flex-col sm:items-end">
             <StatusBadge :status="r.state" />
             <PendingTag :show="r.pending" />
-            <div v-if="session.isAdmin && r.state === 'pending'" class="flex gap-2" @click.stop @keydown.enter.stop>
+            <div v-if="decidable(r)" class="flex gap-2" @click.stop @keydown.enter.stop>
               <Btn size="sm" variant="danger" :label="t('Reject')" @click="decide(r, 'reject')" />
               <Btn size="sm" variant="brand" icon="lucide-check" :label="t('Approve')" @click="decide(r, 'approve')" />
             </div>
@@ -62,6 +73,7 @@
       </li>
     </ul>
     <Pager v-if="shown.length" v-model:page="paged.page.value" :pages="paged.pages.value" :total="paged.total.value" :size="paged.size" />
+    </template>
   </div>
 </template>
 
@@ -74,18 +86,29 @@ import Btn from '@/components/Btn.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import IssueList from '@/components/IssueList.vue'
 import Pager from '@/components/Pager.vue'
 import { usePaged } from '@/paging'
 import { get, post } from '@/api'
 import { t } from '@/i18n'
 import { date, num } from '@/format'
-import { session } from '@/session'
+import { can, canOpen, seesIssues } from '@/session'
+import { decidable } from '@/permissions'
 import { ui, changed, openRequest, viewRequest } from '@/ui'
 
 const route = useRoute()
 const router = useRouter()
 const rows = ref(null)
-const status = ref(route.query.status || 'all')
+// the second tab: stock asked to leave the store
+const out = computed(() => route.query.type === 'out' && seesIssues())
+const kinds = [
+  { out: false, label: 'To order', icon: 'lucide-clipboard-list' },
+  { out: true, label: 'Stock out', icon: 'lucide-hand-heart' },
+]
+const status = computed({
+  get: () => route.query.status || 'all',
+  set: (v) => router.replace({ query: v === 'all' ? {} : { status: v } }),
+})
 const tabs = [
   { value: 'all', label: 'All' },
   { value: 'pending', label: 'Waiting for approval' },
@@ -96,8 +119,6 @@ const shown = computed(() => (rows.value || []).filter((r) => status.value === '
 const paged = usePaged(shown, 8)
 const count = (s) => (rows.value || []).filter((r) => s === 'all' || r.state === s).length
 const urgencyTone = (u, auto) => (auto ? 'bg-paper-deep text-ink-soft' : u === 'Emergency' ? 'bg-alert-soft text-alert' : u === 'Urgent' ? 'bg-warn-soft text-warn' : 'bg-apo-soft text-apo')
-
-watch(status, () => router.replace({ query: status.value === 'all' ? {} : { status: status.value } }))
 
 function decide(r, action) {
   const approve = action === 'approve'

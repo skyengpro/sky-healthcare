@@ -2,9 +2,9 @@
 
 import frappe
 from frappe.desk.doctype.notification_log.notification_log import make_notification_logs
-from frappe.utils import add_days, getdate, nowdate
+from frappe.utils import add_days, escape_html, getdate, nowdate
 
-from sky_healthcare import centers
+from sky_healthcare import centers, rbac
 
 EXPIRY_NOTICE_DAYS = 60
 
@@ -34,10 +34,16 @@ def _send(users, subject, message, doctype, docname):
 
 
 def request_created(doc, method=None):
-	"""Material Request after_insert: tell the center's administrators about a new purchase request."""
+	"""Material Request after_insert: tell the people who decide about a new purchase or issue request."""
 	center = doc.get(centers.FIELD)
-	if doc.material_request_type != "Purchase" or not center:
+	if not center:
 		return
+	if doc.material_request_type == "Material Issue":
+		return _issue_created(doc, center)
+	if doc.material_request_type != "Purchase":
+		return
+	# the owner is still Administrator here when the app wrote the request; the flag holds the real person
+	owner = frappe.flags.sky_healthcare_user or doc.owner
 	if doc.get("auto_created_via_reorder"):
 		subject = f"Low stock: reorder requested ({doc.name})"
 		message = f"Stock fell below the minimum level. Request {doc.name} was created."
@@ -45,8 +51,27 @@ def request_created(doc, method=None):
 		subject = (
 			f"Medical request waiting for approval: {doc.name} ({doc.get('custom_urgency') or 'Routine'})"
 		)
-		message = f"{doc.owner} asked for stock. Urgency: {doc.get('custom_urgency')}. {doc.get('custom_reason') or ''}"
-	_send(center_users(center, ["Clinic Admin"]), subject, message, doc.doctype, doc.name)
+		message = (
+			f"{owner} asked for stock. Urgency: {doc.get('custom_urgency')}. {doc.get('custom_reason') or ''}"
+		)
+	roles = [rbac.CLINIC_ADMIN]
+	if owner != "Administrator" and rbac.CLINIC_ADMIN in frappe.get_roles(owner):
+		roles += sorted(rbac.CAPABILITIES["purchase.decide_admin_request"])
+	users = [u for u in center_users(center, roles) if u != owner]
+	_send(users, subject, message, doc.doctype, doc.name)
+
+
+def _issue_created(doc, center):
+	"""Only a clinic administrator who did not ask can approve, so only they are told."""
+	owner = frappe.flags.sky_healthcare_user or doc.owner
+	items = ", ".join(f"{frappe.format(row.qty)} x {row.item_name or row.item_code}" for row in doc.items)
+	_send(
+		[u for u in center_users(center, [rbac.CLINIC_ADMIN]) if u != owner],
+		f"Stock out waiting for approval: {doc.get('custom_request_number') or doc.name}",
+		escape_html(f"{owner} asked to give out {items}. Reason: {doc.get('custom_reason') or ''}"),
+		doc.doctype,
+		doc.name,
+	)
 
 
 def expiring_batches():
@@ -56,7 +81,7 @@ def expiring_batches():
 		stock = centers.batch_stock(center.warehouse)
 		if not stock:
 			continue
-		users = center_users(center.name, ["Clinic Admin", "Clinic Staff"])
+		users = center_users(center.name, [rbac.CLINIC_ADMIN, rbac.STOCK_MANAGER])
 		for b in frappe.get_all(
 			"Batch",
 			filters={"name": ["in", list(stock)], "expiry_date": day, "disabled": 0},

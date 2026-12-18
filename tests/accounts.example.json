@@ -1,0 +1,26 @@
+{
+  "doctor": {
+    "email": "doctor@example.com",
+    "password": ""
+  },
+  "nurse": {
+    "email": "nurse@example.com",
+    "password": ""
+  },
+  "stock": {
+    "email": "stock@example.com",
+    "password": ""
+  },
+  "admin": {
+    "email": "admin@example.com",
+    "password": ""
+  },
+  "network": {
+    "email": "network@example.com",
+    "password": ""
+  },
+  "all_round": {
+    "email": "all_round@example.com",
+    "password": ""
+  }
+}

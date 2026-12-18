@@ -10,26 +10,26 @@ import frappe
 from frappe import _
 from frappe.utils import cint
 
-from sky_healthcare import centers, health, wards
-from sky_healthcare.api import APP_ROLES, _owner, _require_network_admin, _roles, _writes
+from sky_healthcare import centers, health, rbac, wards
+from sky_healthcare.api import APP_ROLES, _owner, _reads, _roles, _user_names, _writes
 
-# Roles the network admin may give to center staff. New staff roles (doctor, nurse, stock) go here.
-ASSIGNABLE_ROLES = APP_ROLES
+# Roles the network admin gives to center staff, by ticking them. What each allows is in sky_healthcare.rbac.
+ASSIGNABLE_ROLES = rbac.CENTER_ROLES
 MAX_PAGE = 100
 
 # ------------------------------------------------------------------ centers
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def companies():
-	_require_network_admin()
 	return frappe.get_all("Company", fields=["name", "abbr", "default_currency"], order_by="name")
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def health_centers():
 	"""Every center with its number of active staff, and of beds in all and taken (never by whom)."""
-	_require_network_admin()
 	rows = frappe.get_all(
 		"Health Center",
 		fields=[
@@ -70,7 +70,7 @@ def health_centers():
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_health_center(
 	center_name: str,
 	company: str | None = None,
@@ -121,16 +121,16 @@ def save_health_center(
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def center_wards(center: str):
 	"""Wards and beds of a center. Shows whether a bed is taken, never by whom."""
-	_require_network_admin()
 	if not frappe.db.exists("Health Center", center):
 		frappe.throw(_("Health center not found"), frappe.DoesNotExistError)
 	return wards.tree(center)
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_ward(label: str, center: str | None = None, name: str | None = None):
 	if name:
 		return {"name": wards.rename(name, label)}
@@ -140,7 +140,7 @@ def save_ward(label: str, center: str | None = None, name: str | None = None):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_bed(label: str, ward: str | None = None, name: str | None = None):
 	if name:
 		return {"name": wards.rename(name, label)}
@@ -150,7 +150,7 @@ def save_bed(label: str, ward: str | None = None, name: str | None = None):
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def remove_unit(name: str):
 	"""Remove an empty ward, or a bed no patient has used."""
 	wards.remove(name)
@@ -161,30 +161,29 @@ def remove_unit(name: str):
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def patients(
 	center: str | None = None, search: str | None = None, start: int | str = 0, limit: int | str = 20
 ):
 	"""One page of the active patients of every center, sorted by center then by name.
 
-	Only who they are and how to reach them. Nothing medical (blood group, allergies, hospital stay,
-	treatments) is returned: a patient's file stays with the staff of their center.
+	The list only: name, center and day of registration. The network administrator never reads a
+	patient's data (phone, date of birth, sex, medical file), and cannot search by it: the file stays with
+	the staff of the patient's center.
 	"""
-	_require_network_admin()
 	health._require_health()
 	search = (search or "").strip()
 	values = {
 		"center": center or None,
 		"name": f"%{search}%" if search else None,
-		"phone": f"%{''.join(search.split())}%",
 		"start": max(cint(start), 0),
 		"limit": min(max(cint(limit), 1), MAX_PAGE),
 	}
 	rows = frappe.db.sql(
-		"""select p.name, p.patient_name, p.sex, p.dob, p.mobile, p.creation,
-			p.custom_health_center as center, hc.center_name
+		"""select p.name, p.patient_name, p.creation, p.custom_health_center as center, hc.center_name
 		from `tabPatient` p left join `tabHealth Center` hc on hc.name = p.custom_health_center
 		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
-			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)
+			and (%(name)s is null or p.patient_name like %(name)s)
 		order by hc.center_name is null, hc.center_name, p.patient_name, p.name
 		limit %(limit)s offset %(start)s""",
 		values,
@@ -194,11 +193,9 @@ def patients(
 	total = frappe.db.sql(
 		"""select count(*) from `tabPatient` p
 		where p.status = 'Active' and (%(center)s is null or p.custom_health_center = %(center)s)
-			and (%(name)s is null or p.patient_name like %(name)s or replace(p.mobile, ' ', '') like %(phone)s)""",
+			and (%(name)s is null or p.patient_name like %(name)s)""",
 		values,
 	)[0][0]
-	for r in rows:
-		r.age = health._age(r.pop("dob"))
 	return {"rows": rows, "total": total}
 
 
@@ -216,9 +213,9 @@ def _staff_rows(user=None):
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def staff(center: str | None = None):
 	"""People who work in the centers, one row each, with their roles and current center."""
-	_require_network_admin()
 	out = {}
 	for u in _staff_rows():
 		role = u.pop("role")
@@ -243,21 +240,60 @@ def _role_list(roles):
 
 
 @frappe.whitelist()
+@_reads("network.manage")
 def staff_history(email: str):
-	"""Where a person worked, newest first."""
-	_require_network_admin()
+	"""Where a person worked (kind "center") and how their roles changed (kind "roles"), newest first."""
 	if not _staff_rows(email):
 		frappe.throw(_("Staff member not found"), frappe.DoesNotExistError)
-	return frappe.get_all(
+	rows = frappe.get_all(
 		"Health Center Assignment",
 		filters={"user": email},
-		fields=["health_center", "from_datetime", "to_datetime", "assigned_by"],
-		order_by="from_datetime desc",
+		fields=["health_center", "from_datetime", "to_datetime", "assigned_by", "roles"],
 	)
+	for r in rows:
+		r.update(kind="center", at=r.from_datetime, roles=(r.roles or "").splitlines())
+	rows += _role_changes(email)
+	names = _user_names(r.assigned_by for r in rows)
+	for r in rows:
+		r.by = names.get(r.assigned_by, r.assigned_by)
+	return sorted(rows, key=lambda r: r["at"], reverse=True)
+
+
+def _role_changes(user):
+	"""Center roles given and taken, read from the change history Frappe keeps of every User.
+
+	Nothing else of that history is returned: it also holds the person's other fields and roles.
+	"""
+	out = []
+	for version in frappe.get_all(
+		"Version",
+		filters={"ref_doctype": "User", "docname": user, "data": ["like", '%["roles",%']},
+		fields=["creation", "owner", "data"],
+		order_by="creation desc",
+		limit=MAX_PAGE,
+	):
+		data = json.loads(version.data)
+		added = {row.get("role") for table, row in data.get("added") or [] if table == "roles"}
+		removed = {row.get("role") for table, row in data.get("removed") or [] if table == "roles"}
+		for table, _idx, _name, changes in data.get("row_changed") or []:
+			for field, old, new in changes if table == "roles" else []:
+				if field == "role":
+					removed.add(old)
+					added.add(new)
+		# a role in both was only written again
+		given = [r for r in ASSIGNABLE_ROLES if r in added - removed]
+		taken = [r for r in ASSIGNABLE_ROLES if r in removed - added]
+		if given or taken:
+			out.append(
+				frappe._dict(
+					kind="roles", at=version.creation, added=given, removed=taken, assigned_by=version.owner
+				)
+			)
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
-@_writes(network=True)
+@_writes("network.manage")
 def save_staff(
 	email: str,
 	full_name: str,
@@ -265,10 +301,12 @@ def save_staff(
 	roles: list | str | None = None,
 	password: str | None = None,
 	enabled: int | bool | str = 1,
+	confirm_admin: int | bool | str = 0,
 ):
 	"""Create or update a center user. A new center moves the person there; their past records stay where they were made.
 
-	Without `roles`, an existing user keeps theirs and a new one gets Clinic Staff.
+	Without `roles`, an existing user keeps theirs. A new user needs at least one.
+	Roles follow a person who moves. Clinic Admin gives authority over the new center, so it needs `confirm_admin`.
 	"""
 	roles = _role_list(roles) if roles is not None else None
 	if not center or not frappe.db.get_value("Health Center", center, "enabled"):
@@ -281,7 +319,7 @@ def save_staff(
 		current = {r.role for r in user.roles}
 		if centers.NETWORK_ADMIN in current:
 			frappe.throw(_("A network administrator cannot also work in a center."))
-		if (current - set(APP_ROLES)) and "System Manager" not in _roles():
+		if (current - set(ASSIGNABLE_ROLES)) and "System Manager" not in _roles():
 			frappe.throw(
 				_("This user has other access in the system and can only be changed by the system manager.")
 			)
@@ -290,15 +328,30 @@ def save_staff(
 			{"doctype": "User", "email": email, "send_welcome_email": 0, "user_type": "Website User"}
 		)
 	if roles is None:
-		roles = [r.role for r in user.get("roles", []) if r.role in ASSIGNABLE_ROLES] or ["Clinic Staff"]
+		roles = [r.role for r in user.get("roles", []) if r.role in ASSIGNABLE_ROLES]
+		if not roles:
+			frappe.throw(_("Please choose at least one role"))
+	held = {r.role for r in user.get("roles", [])}
+	was_in = None if user.is_new() else centers.user_center(user.name)
+	if (
+		was_in
+		and was_in != center
+		and rbac.CLINIC_ADMIN in held
+		and rbac.CLINIC_ADMIN in roles
+		and not cint(confirm_admin)
+	):
+		frappe.throw(_("Please confirm that this person also manages the new center, or remove that role."))
 	parts = (full_name or "").strip().split(" ", 1)
 	user.first_name = parts[0] or email
 	user.last_name = parts[1] if len(parts) > 1 else ""
 	user.enabled = cint(enabled)
-	keep = [r.role for r in user.get("roles", []) if r.role not in ASSIGNABLE_ROLES]
-	user.set("roles", [])
-	for r in [*keep, *roles]:
-		user.append("roles", {"role": r})
+	# only the roles that change are written, so the change history shows those alone
+	for row in list(user.get("roles", [])):
+		if row.role in ASSIGNABLE_ROLES and row.role not in roles:
+			user.remove(row)
+	for role in roles:
+		if role not in held:
+			user.append("roles", {"role": role})
 	if password:
 		user.new_password = password
 	user.flags.ignore_permissions = True

@@ -7,6 +7,7 @@ from sky_healthcare import api, centers, health, network
 from sky_healthcare.tests.utils import (
 	CENTER_DETAILS,
 	ensure_stock_adjustment_account,
+	issue,
 	make_center,
 	make_medicine,
 	make_staff,
@@ -84,7 +85,7 @@ class TestCenterIsolation(IntegrationTestCase):
 		for user, qty in ((self.north_staff, 5), (self.south_staff, 8)):
 			run_as(user, api.add_stock, medicine=self.medicine, qty=qty, expiry=expiry, lot=lot)
 
-		run_as(self.south_staff, api.give_out, medicine=self.medicine, qty=3, reason="Damaged stock")
+		issue(self.medicine, 3, user=self.south_staff, center=self.south)
 
 		self.assertEqual(frappe.db.get_value("Batch", lot, "batch_qty"), 10)  # ERPNext's site-wide total
 		for user, center, qty in ((self.north_staff, self.north, 5), (self.south_staff, self.south, 5)):
@@ -114,7 +115,7 @@ class TestCenterIsolation(IntegrationTestCase):
 	def test_a_medicine_in_stock_elsewhere_cannot_be_deleted(self):
 		self.receive(self.north_staff, qty=1)
 		with self.assertRaisesRegex(frappe.ValidationError, "another health center"):
-			run_as(self.south_staff, api.delete_medicine, self.medicine)
+			run_as(self.south_admin, api.delete_medicine, self.medicine)
 		self.assertFalse(frappe.db.get_value("Item", self.medicine, "disabled"))
 
 	def test_patients_are_invisible_to_another_center(self):
@@ -285,18 +286,18 @@ class TestNetworkAdministration(IntegrationTestCase):
 
 		one = run_as(self.admin, network.patients, search=tag, center=self.first)
 		self.assertEqual([p.name for p in one["rows"]], made[self.first])
+		# a phone number is the patient's data: it finds nobody
 		phone = run_as(self.admin, network.patients, search="67712 3456", center=self.first)
-		self.assertEqual([p.name for p in phone["rows"]], made[self.first])
+		self.assertEqual(phone["rows"], [])
 
-	def test_the_patient_list_holds_nothing_medical(self):
+	def test_the_patient_list_holds_no_patient_data(self):
 		nurse = make_staff(center=self.first)
-		patient = run_as(nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male")["name"]
+		patient = run_as(
+			nurse, health.save_patient, first_name=unique("ZZ Patient"), sex="Male", mobile="677 00 00 00"
+		)["name"]
 
 		rows = run_as(self.admin, network.patients, center=self.first, limit=1)["rows"]
-		self.assertEqual(
-			set(rows[0]),
-			{"name", "patient_name", "sex", "age", "mobile", "creation", "center", "center_name"},
-		)
+		self.assertEqual(set(rows[0]), {"name", "patient_name", "creation", "center", "center_name"})
 		with self.assertRaises(frappe.PermissionError):
 			run_as(self.admin, health.patient, patient)
 
@@ -409,14 +410,21 @@ class TestNetworkAdministration(IntegrationTestCase):
 			email=email,
 			full_name="Two Roles",
 			center=self.first,
-			roles=["Clinic Staff", "Clinic Admin"],
+			roles=["Clinic Admin", "Clinic Nurse"],
 		)
 		row = next(r for r in run_as(self.admin, network.staff, center=self.first) if r["name"] == email)
-		self.assertEqual(row["roles"], ["Clinic Staff", "Clinic Admin"])
+		self.assertEqual(row["roles"], ["Clinic Nurse", "Clinic Admin"])
 
 		# a transfer without roles keeps them
-		run_as(self.admin, network.save_staff, email=email, full_name="Two Roles", center=self.second)
-		self.assertEqual(set(frappe.get_roles(email)) & set(api.APP_ROLES), set(api.APP_ROLES))
+		run_as(
+			self.admin,
+			network.save_staff,
+			email=email,
+			full_name="Two Roles",
+			center=self.second,
+			confirm_admin=1,
+		)
+		self.assertEqual(set(frappe.get_roles(email)) & set(api.APP_ROLES), {"Clinic Nurse", "Clinic Admin"})
 
 		run_as(
 			self.admin,
@@ -424,10 +432,10 @@ class TestNetworkAdministration(IntegrationTestCase):
 			email=email,
 			full_name="Two Roles",
 			center=self.second,
-			roles='["Clinic Staff"]',
+			roles='["Clinic Nurse"]',
 		)
 		self.assertNotIn("Clinic Admin", frappe.get_roles(email))
-		for bad in ([], ["System Manager"], ["Clinic Staff", centers.NETWORK_ADMIN]):
+		for bad in ([], ["System Manager"], ["Clinic Staff"], ["Clinic Nurse", centers.NETWORK_ADMIN]):
 			with self.subTest(bad), self.assertRaises(frappe.ValidationError):
 				run_as(
 					self.admin, network.save_staff, email=email, full_name="X", center=self.second, roles=bad

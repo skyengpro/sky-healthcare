@@ -301,7 +301,12 @@ website_route_rules = [{"from_route": "/sky-healthcare/<path:app_path>", "to_rou
 page_renderer = ["sky_healthcare.service_worker.ServiceWorkerPage"]
 # /.well-known/assetlinks.json for the Android app (APK) of the PWA, see android_links.py
 before_request = ["sky_healthcare.android_links.serve_asset_links"]
-role_home_page = {"Clinic Staff": "sky-healthcare", "Clinic Admin": "sky-healthcare"}
+role_home_page = {
+	"Clinic Admin": "sky-healthcare",
+	"Clinic Doctor": "sky-healthcare",
+	"Clinic Nurse": "sky-healthcare",
+	"Clinic Stock Manager": "sky-healthcare",
+}
 add_to_apps_screen = [
 	{
 		"name": "sky_healthcare",

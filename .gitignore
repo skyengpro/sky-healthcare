@@ -63,3 +63,6 @@ screenshots/
 sky_healthcare/public/frontend/
 sky_healthcare/www/sky-healthcare.html
 yarn.lock
+
+# Accounts of the smoke and browser tests: they hold passwords
+tests/accounts.json

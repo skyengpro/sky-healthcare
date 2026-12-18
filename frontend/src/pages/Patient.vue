@@ -11,9 +11,10 @@
           </div>
         </template>
         <template #actions>
-          <Btn icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
-          <Btn icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
-          <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
+          <Btn v-if="patientEditable(p, can('patient.edit'))" icon="lucide-pencil" :label="t('Edit')" @click="openPatient(p.name)" />
+          <Btn v-if="can('treatment.record')" icon="lucide-stethoscope" :label="t('Record a treatment')" @click="openProcedure(p.name)" />
+          <Btn v-if="can('vitals.write')" icon="lucide-activity" :label="t('Record vital signs')" @click="recordingVitals = true" />
+          <Btn v-if="can('consultation.write')" variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
         </template>
       </PageHeader>
 
@@ -47,7 +48,7 @@
           <!-- timeline: everything, newest first -->
           <div v-if="tab === 'timeline'" class="surface overflow-hidden">
             <EmptyState v-if="!timeline.length" icon="lucide-history" :title="t('Nothing yet')" :text="t('Consultations, treatments and prescriptions appear here.')">
-              <Btn variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
+              <Btn v-if="can('consultation.write')" variant="primary" icon="lucide-notebook-pen" :label="t('New consultation')" :to="{ name: 'consultation', params: { name: 'new' }, query: { patient: p.name } }" />
             </EmptyState>
             <ol v-else>
               <li v-for="e in timeline" :key="e.key" class="border-b border-line/70 last:border-0">
@@ -110,15 +111,22 @@
           <HospitalStays v-else-if="tab === 'hospital'" :key="p.name" :p="p" />
 
           <div v-else-if="tab === 'vitals'" class="surface overflow-x-auto">
-            <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation.')" />
+            <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation or on a round.')">
+              <Btn v-if="can('vitals.write')" variant="primary" icon="lucide-plus" :label="t('Record vital signs')" @click="recordingVitals = true" />
+            </EmptyState>
             <table v-else class="w-full text-left text-[13.5px]">
               <thead><tr class="border-b border-line text-[12px] text-ink-mute">
                 <th class="py-3 pl-5 pr-3 font-medium">{{ t('Date') }}</th><th class="px-3 py-3 font-medium">{{ t('Temperature') }}</th><th class="px-3 py-3 font-medium">{{ t('Pulse') }}</th>
-                <th class="px-3 py-3 font-medium">{{ t('Blood pressure') }}</th><th class="px-3 py-3 font-medium">{{ t('Weight') }}</th><th class="py-3 pl-3 pr-5 font-medium">{{ t('Height') }}</th></tr></thead>
+                <th class="px-3 py-3 font-medium">{{ t('Blood pressure') }}</th><th class="px-3 py-3 font-medium">{{ t('Weight') }}</th><th class="px-3 py-3 font-medium">{{ t('Height') }}</th><th class="py-3 pl-3 pr-5 font-medium">{{ t('By') }}</th></tr></thead>
               <tbody><tr v-for="v in p.vitals" :key="v.name" class="border-b border-line/70 last:border-0">
                 <td class="whitespace-nowrap py-3 pl-5 pr-3 text-ink-mute">{{ date(v.signs_date) }}</td>
                 <td class="px-3 py-3 tabular">{{ v.temperature ? v.temperature + ' °C' : '—' }}</td><td class="px-3 py-3 tabular">{{ v.pulse || '—' }}</td>
-                <td class="px-3 py-3 tabular">{{ v.bp || '—' }}</td><td class="px-3 py-3 tabular">{{ v.weight ? v.weight + ' kg' : '—' }}</td><td class="py-3 pl-3 pr-5 tabular">{{ v.height ? v.height + ' cm' : '—' }}</td>
+                <td class="px-3 py-3 tabular">{{ v.bp || '—' }}</td><td class="px-3 py-3 tabular">{{ v.weight ? v.weight + ' kg' : '—' }}</td><td class="px-3 py-3 tabular">{{ v.height ? v.height + ' cm' : '—' }}</td>
+                <td class="whitespace-nowrap py-3 pl-3 pr-5 text-ink-mute">
+                  <PendingTag :show="!!v.pending" />{{ v.by || '' }}
+                  <button v-if="v.can_cancel" class="ml-2 align-middle text-ink-faint hover:text-alert" :title="t('Cancel this reading')" @click="cancelVitals(v)">
+                    <span class="lucide-undo-2 size-4" /></button>
+                </td>
               </tr></tbody>
             </table>
           </div>
@@ -133,7 +141,10 @@
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Date of birth') }}</dt><dd class="text-right font-medium text-ink">{{ p.dob ? date(p.dob) : '—' }}</dd></div>
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Blood group') }}</dt><dd class="text-right font-medium text-ink">{{ blood(p.blood_group) || '—' }}</dd></div>
               <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Registered') }}</dt><dd class="text-right font-medium text-ink">{{ date(p.creation.slice(0, 10)) }}</dd></div>
+              <div class="flex justify-between gap-3"><dt class="text-ink-mute">{{ t('Assigned doctor') }}</dt><dd class="text-right font-medium text-ink">{{ p.assigned_doctor_name || t('No doctor yet') }}</dd></div>
             </dl>
+            <p v-if="!p.assigned_doctor && !p.pending" class="mt-3 text-[12.5px] text-ink-mute">{{ t('Nobody can edit this patient until a doctor is assigned.') }}</p>
+            <Btn v-if="p.can_assign" class="mt-4" size="sm" block icon="lucide-user-round-check" :label="p.assigned_doctor ? t('Hand over to another doctor') : t('Assign a doctor')" @click="assigning = true" />
           </div>
           <div class="rounded-[18px] border p-4" :class="p.allergies ? 'border-alert/15 bg-alert-soft text-alert' : 'border-line bg-card text-ink-mute'">
             <p class="flex items-center gap-2 text-[13px] font-semibold"><span class="lucide-triangle-alert size-4" /> {{ t('Allergies') }}</p>
@@ -147,6 +158,8 @@
           </div>
         </aside>
       </div>
+      <AssignDoctorDialog v-model:open="assigning" :patient="p.name" :patient-name="p.patient_name" :doctor="p.assigned_doctor" />
+      <VitalsDialog v-model:open="recordingVitals" :patient="p.name" :patient-name="p.patient_name" />
     </template>
   </div>
 </template>
@@ -158,7 +171,7 @@ import { pendingForPatient } from '@/offline/pending'
 import { net } from '@/api'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { toast } from 'frappe-ui'
+import { dialog, toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -166,12 +179,17 @@ import ProcedureCard from '@/components/ProcedureCard.vue'
 import ConsultationCard from '@/components/ConsultationCard.vue'
 import HospitalStays from '@/components/HospitalStays.vue'
 import InHospitalTag from '@/components/InHospitalTag.vue'
-import { get } from '@/api'
+import VitalsDialog from '@/components/VitalsDialog.vue'
+import AssignDoctorDialog from '@/components/AssignDoctorDialog.vue'
+import { get, write } from '@/api'
+import { saved } from '@/offline/notify'
+import { can } from '@/session'
+import { patientEditable } from '@/permissions'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
 import { ageLabel, blood, dosageLabel, durationLabel } from '@/care'
 import { careEvents, placeOf, sorted, stayEvents } from '@/events'
-import { ui, H, openPatient, openProcedure } from '@/ui'
+import { changed, ui, H, openPatient, openProcedure } from '@/ui'
 
 const props = defineProps({ name: String })
 const waitingHere = computed(() => pendingForPatient(net.outbox, props.name))
@@ -194,6 +212,25 @@ const tabs = computed(() => [
 const stays = computed(() => p.value.stays || [])
 // a file kept on the device by an older version of the app has none
 const labTests = computed(() => p.value.lab_tests || [])
+const recordingVitals = ref(false)
+const assigning = ref(false)
+
+function cancelVitals(v) {
+  dialog.confirm({
+    title: t('Cancel this reading?'),
+    message: t('Use this for a reading entered by mistake. It leaves the patient file.'),
+    confirmLabel: t('Cancel this reading'),
+    onConfirm: async () => {
+      try {
+        const res = await write(H('cancel_vitals'), { name: v.name }, t('Cancel this reading'), { summary: p.value.patient_name, meta: { patient: p.value.name } })
+        saved(res, t('Reading cancelled'))
+        changed()
+      } catch (e) {
+        toast.error(e.message)
+      }
+    },
+  })
+}
 const lastVitals = computed(() => {
   const v = p.value.vitals[0]
   return [{ label: 'Temperature', value: v.temperature, unit: '°C' }, { label: 'Pulse', value: v.pulse, unit: '/min' }, { label: 'Blood pressure', value: v.bp, unit: 'mmHg' },

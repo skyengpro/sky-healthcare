@@ -1,107 +1,38 @@
 """Smoke test of the network admin space against a running site.
 
-Usage: python3 tests/network_smoke.py http://localhost:8088 <network-email> <network-pw> <staff-email> <staff-pw>
-Uses the center "ZZ Smoke Center" (created once, then reused) and creates the user
-"zz.move.<random>@healthcenter.local". A center is never deleted, so both stay on the site.
+Usage: python3 tests/network_smoke.py http://localhost:8088 <accounts.json>
+Uses the network and nurse accounts, and the center "ZZ Smoke Center" (created once, then reused). Creates
+the user "zz.move.<random>@healthcenter.local". A center is never deleted, so both stay on the site.
 """
 
-import http.cookiejar
-import json
-import os
-import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 import uuid
 
-BASE, N_USER, N_PW, S_USER, S_PW = sys.argv[1:6]
+from smoke import Client, check, fails, finish, sign_in
+
 PASSWORD = "Tmp-Passw0rd!x9"
 
-
-class Client:
-	def __init__(self, user, pw):
-		self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-		self.req("POST", "login", {"usr": user, "pwd": pw}, form=True)
-		self.csrf = self.get("boot")["csrf_token"]
-
-	def req(self, verb, method, data=None, form=False):
-		# "boot" -> sky_healthcare.api.boot, "network.staff" -> sky_healthcare.network.staff
-		path = (
-			method
-			if method == "login"
-			else f"sky_healthcare.{method}"
-			if "." in method
-			else f"sky_healthcare.api.{method}"
-		)
-		url, body, headers = f"{BASE}/api/method/{path}", None, {}
-		if os.environ.get("SITE_HOST"):
-			headers["Host"] = os.environ["SITE_HOST"]
-		if verb == "GET" and data:
-			url += "?" + urllib.parse.urlencode(data)
-		elif data is not None:
-			body = urllib.parse.urlencode(data).encode() if form else json.dumps(data).encode()
-			headers["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
-			if getattr(self, "csrf", None):
-				headers["X-Frappe-CSRF-Token"] = self.csrf
-		try:
-			return json.loads(
-				self.op.open(urllib.request.Request(url, body, headers, method=verb)).read()
-			).get("message")
-		except urllib.error.HTTPError as e:
-			raw = e.read().decode()
-			try:
-				msg = json.loads(json.loads(raw).get("_server_messages", "[]"))[0]
-				msg = json.loads(msg).get("message")
-			except Exception:
-				msg = raw[:300]
-			raise AssertionError(f"{e.code} {msg}")
-
-	def get(self, m, data=None):
-		return self.req("GET", m, data)
-
-	def post(self, m, data):
-		return self.req("POST", m, data)
-
-
-ok = 0
-
-
-def check(label, cond):
-	global ok
-	print(("PASS " if cond else "FAIL ") + label)
-	if not cond:
-		raise SystemExit(1)
-	ok += 1
-
-
-def fails(label, fn, text):
-	try:
-		fn()
-	except AssertionError as e:
-		check(f"{label} ({e})", text.lower() in str(e).lower())
-		return
-	check(label + " (no error raised)", False)
-
-
 tag = uuid.uuid4().hex[:5]
-net, staff = Client(N_USER, N_PW), Client(S_USER, S_PW)
+net, nurse = sign_in("network"), sign_in("nurse")
 
 # ---- the admin space holds no center data
 boot = net.get("boot")
 check("the network admin opens the admin space", boot["space"] == "network" and "options" not in boot)
-check("the roles the admin can give are listed", "Clinic Staff" in boot["roles"])
+check(
+	"the roles the admin can give are listed",
+	boot["roles"] == ["Clinic Doctor", "Clinic Nurse", "Clinic Stock Manager", "Clinic Admin"],
+)
 for method in ("medicines", "requests", "health.patients"):
 	fails(f"the network admin cannot read {method}", lambda m=method: net.get(m), "403")
 for method, data in (("network.staff", None), ("network.health_centers", None), ("network.patients", None)):
 	fails(
 		f"center staff cannot call {method}",
-		lambda m=method, d=data: staff.get(m, d),
-		"network administrator",
+		lambda m=method, d=data: nurse.get(m, d),
+		"do not have permission",
 	)
 
-home = staff.get("boot")["center"]["name"]
+home = nurse.get("boot")["center"]["name"]
 centers = net.get("network.health_centers")
-check("the staff user's center is listed", home in [c["name"] for c in centers])
+check("the nurse's center is listed", home in [c["name"] for c in centers])
 
 # ---- a second center, made once and reused
 smoke = next((c for c in centers if c["center_name"] == "ZZ Smoke Center"), None)
@@ -139,14 +70,14 @@ made = net.post(
 		"email": email,
 		"full_name": f"ZZ Move {tag}",
 		"center": home,
-		"roles": ["Clinic Staff", "Clinic Admin"],
+		"roles": ["Clinic Nurse", "Clinic Admin"],
 		"password": PASSWORD,
 	},
 )
 row = next(r for r in net.get("network.staff", {"center": home}) if r["name"] == email)
 check(
 	"a person can hold several roles",
-	row["roles"] == ["Clinic Staff", "Clinic Admin"] and made["center"] == home,
+	row["roles"] == ["Clinic Nurse", "Clinic Admin"] and made["center"] == home,
 )
 fails(
 	"an unknown role is refused",
@@ -157,22 +88,28 @@ fails(
 )
 fails(
 	"a network administrator cannot work in a center",
-	lambda: net.post("network.save_staff", {"email": N_USER, "full_name": "X", "center": home}),
+	lambda: net.post("network.save_staff", {"email": net.user, "full_name": "X", "center": home}),
 	"cannot also work in a center",
 )
 
-patient = staff.post("health.save_patient", {"first_name": f"ZZ Iso {tag}", "sex": "Female"})["name"]
+patient = nurse.post("health.save_patient", {"first_name": f"ZZ Iso {tag}", "sex": "Female"})["name"]
 found = net.get("network.patients", {"search": f"ZZ Iso {tag}"})
 check(
 	"the patient list names the patient and their center",
 	found["total"] == 1 and (found["rows"][0]["name"], found["rows"][0]["center"]) == (patient, home),
 )
 fails("the network admin cannot open the file", lambda: net.get("health.patient", {"name": patient}), "403")
-moved = net.post("network.save_staff", {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke})
-check(
-	"the transfer is recorded", moved["moved"] is True and moved["roles"] == ["Clinic Staff", "Clinic Admin"]
+transfer = {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke}
+fails(
+	"a center manager is not moved without confirming the role",
+	lambda: net.post("network.save_staff", transfer),
+	"manages the new center",
 )
-history = net.get("network.staff_history", {"email": email})
+moved = net.post("network.save_staff", {**transfer, "confirm_admin": 1})
+check(
+	"the transfer is recorded", moved["moved"] is True and moved["roles"] == ["Clinic Nurse", "Clinic Admin"]
+)
+history = [h for h in net.get("network.staff_history", {"email": email}) if h["kind"] == "center"]
 check(
 	"the history keeps both centers, newest first",
 	[h["health_center"] for h in history] == [smoke, home]
@@ -203,7 +140,7 @@ check(
 )
 check(
 	"and not to another center",
-	bed not in [b["name"] for w in staff.get("inpatient.free_beds") for b in w["beds"]],
+	bed not in [b["name"] for w in nurse.get("inpatient.free_beds") for b in w["beds"]],
 )
 fails(
 	"a ward with beds cannot be removed",
@@ -228,4 +165,4 @@ fails(
 net.post("network.save_health_center", {"name": smoke, "center_name": "ZZ Smoke Center", "enabled": 1})
 check("reopened, the staff are back", Client(email, PASSWORD).get("boot")["space"] == "clinic")
 net.post("network.save_staff", {"email": email, "full_name": f"ZZ Move {tag}", "center": smoke, "enabled": 0})
-print(f"\n{ok} checks passed")
+finish()

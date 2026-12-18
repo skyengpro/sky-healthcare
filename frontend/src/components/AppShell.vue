@@ -12,9 +12,9 @@
       </div>
 
       <nav class="flex-1 overflow-y-auto px-3">
-        <template v-for="section in sections" :key="section.label">
-        <p v-if="!folded" class="eyebrow mb-2 px-3" :class="section.first ? '' : 'mt-5'">{{ t(section.label) }}</p>
-        <div v-else-if="!section.first" class="mx-3 my-3 h-px bg-line" />
+        <template v-for="(section, i) in menu" :key="section.label">
+        <p v-if="!folded" class="eyebrow mb-2 px-3" :class="i ? 'mt-5' : ''">{{ t(section.label) }}</p>
+        <div v-else-if="i" class="mx-3 my-3 h-px bg-line" />
         <RouterLink v-for="item in section.items" :key="item.to" :to="item.to" custom v-slot="{ navigate, isActive, isExactActive }">
           <a :href="'/sky-healthcare' + item.to" :title="folded ? t(item.label) : undefined"
             class="group relative mb-0.5 flex items-center gap-3 rounded-[12px] py-2.5 text-[14px] transition"
@@ -23,14 +23,15 @@
             @click="navigate">
             <span :class="[item.icon, (item.exact ? isExactActive : isActive) ? 'text-apo' : 'text-ink-mute group-hover:text-ink-soft']" class="size-[18px] shrink-0" />
             <span v-if="!folded" class="flex-1">{{ t(item.label) }}</span>
-            <span v-if="item.badge && !folded" class="rounded-full bg-ink px-1.5 py-px text-[11px] font-semibold text-on-ink tabular">{{ item.badge }}</span>
-            <span v-else-if="item.badge" class="absolute right-3 top-2 size-2 rounded-full bg-alert ring-2 ring-card" />
+            <span v-if="badge(item) && !folded" class="rounded-full bg-ink px-1.5 py-px text-[11px] font-semibold text-on-ink tabular">{{ pending }}</span>
+            <span v-else-if="badge(item)" class="absolute right-3 top-2 size-2 rounded-full bg-alert ring-2 ring-card" />
           </a>
         </RouterLink>
         </template>
       </nav>
 
       <div class="p-3">
+        <template v-if="can('stock.receive')">
         <div v-if="!folded" class="mb-3 rounded-[16px] bg-apo-mist p-4">
           <p class="font-display text-[17px] leading-snug text-apo-deep">{{ t('A delivery just arrived?') }}</p>
           <p class="mt-1 text-[12.5px] leading-snug text-ink-mute">{{ t('Record it in a few seconds.') }}</p>
@@ -38,6 +39,7 @@
         </div>
         <button v-else class="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-apo text-on-apo shadow-card transition hover:bg-apo-deep"
           :title="t('Add stock')" :aria-label="t('Add stock')" @click="openAddStock()"><span class="lucide-plus size-5" /></button>
+        </template>
         <Dropdown :options="userMenu" side="top" align="start">
           <template #default>
             <button class="flex w-full items-center gap-3 rounded-[12px] p-2 text-left transition hover:bg-paper" :class="folded && 'justify-center'">
@@ -45,7 +47,7 @@
               <template v-if="!folded">
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-[13.5px] font-semibold text-ink">{{ session.user.full_name }}</div>
-                  <div class="truncate text-[12px] text-ink-mute">{{ session.center?.label || (session.isAdmin ? t('Clinic Administrator') : t('Clinic Staff')) }}</div>
+                  <div class="truncate text-[12px] text-ink-mute">{{ session.center?.label }}</div>
                 </div>
                 <span class="lucide-chevrons-up-down size-4 text-ink-faint" />
               </template>
@@ -130,9 +132,9 @@
 
     <!-- phone tab bar -->
     <nav class="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[480px] md:hidden">
-      <div class="grid grid-cols-5 items-center rounded-[24px] border border-line bg-card/95 px-1 py-1 shadow-lift backdrop-blur">
+      <div class="grid auto-cols-fr grid-flow-col items-center rounded-[24px] border border-line bg-card/95 px-1 py-1 shadow-lift backdrop-blur">
         <RouterLink v-for="item in mobileNav" :key="item.to" :to="item.to" custom v-slot="{ navigate, isActive, isExactActive }">
-          <button v-if="item.action" type="button" class="flex flex-col items-center" :aria-label="t(item.short)" :title="t(item.short)" @click="item.action">
+          <button v-if="item.name === 'new-patient'" type="button" class="flex flex-col items-center" :aria-label="t(item.short)" :title="t(item.short)" @click="openPatient()">
             <span class="flex size-12 items-center justify-center rounded-full bg-ink text-on-ink shadow-card">
               <span :class="item.icon" class="size-5" />
             </span>
@@ -147,7 +149,7 @@
             <span :class="item.icon" class="size-[19px]" />
             <span class="text-[10.5px] font-semibold">{{ t(item.short) }}</span>
             <span v-if="(item.exact ? isExactActive : isActive)" class="absolute -bottom-0.5 h-[3px] w-4 rounded-full bg-apo" />
-            <span v-if="item.badge" class="absolute right-[26%] top-1 size-2 rounded-full bg-alert ring-2 ring-card" />
+            <span v-if="badge(item)" class="absolute right-[26%] top-1 size-2 rounded-full bg-alert ring-2 ring-card" />
           </a>
         </RouterLink>
       </div>
@@ -189,9 +191,9 @@ import { net } from '@/api'
 import { alerts, alertCount, loadAlerts } from '@/alerts'
 import { lang, setLanguage, t } from '@/i18n'
 import { isDark, setTheme } from '@/theme'
-import { session, confirmLogout } from '@/session'
+import { can, session, confirmLogout } from '@/session'
 import { ui, openAddStock, openPatient } from '@/ui'
-import { morePages } from '@/nav'
+import { morePages, sections, tabs } from '@/nav'
 
 // desktop remembers its own choice; tablets start as an icon rail so the page keeps its room
 const tablet = useMediaQuery('(min-width: 768px) and (max-width: 1023px)')
@@ -213,41 +215,10 @@ function toggleFold() {
   } catch {}
 }
 
-const pending = computed(() => alerts.data?.pending.length || 0)
-const sections = computed(() => [
-  { label: 'Stock', first: true, items: [
-    { to: '/', label: 'Dashboard', icon: 'lucide-layout-grid', exact: true },
-    { to: '/medicines', label: 'Medicines / consumables', icon: 'lucide-pill' },
-    { to: '/give-out', label: 'Give out stock', icon: 'lucide-hand-heart' },
-    { to: '/requests', label: 'Medical requests', icon: 'lucide-clipboard-list', badge: pending.value || null },
-    { to: '/reports', label: 'Reports', icon: 'lucide-chart-no-axes-column' },
-  ] },
-  ...(session.health ? [{ label: 'Care', items: [
-    { to: '/patients', label: 'Patients', icon: 'lucide-users-round' },
-    { to: '/procedures', label: 'Treatment types', icon: 'lucide-list-checks' },
-    { to: '/lab-tests', label: 'Laboratory tests', icon: 'lucide-flask-conical' },
-  ] }] : []),
-])
-
-// phone tab bar. With Frappe Health the big middle button registers a patient (the most frequent task at the
-// desk); without it, it records stock leaving the store. The other pages are in the account menu.
-const mobileNav = computed(() =>
-  session.health
-    ? [
-        { to: '/', short: 'Home', icon: 'lucide-layout-grid', exact: true },
-        { to: '/medicines', short: 'Stock', icon: 'lucide-pill' },
-        { to: '#new-patient', short: 'New patient', icon: 'lucide-user-plus', action: () => openPatient() },
-        { to: '/patients', short: 'Patients', icon: 'lucide-users-round' },
-        { to: '/requests', short: 'Requests', icon: 'lucide-clipboard-list', badge: pending.value },
-      ]
-    : [
-        { to: '/', short: 'Home', icon: 'lucide-layout-grid', exact: true },
-        { to: '/medicines', short: 'Stock', icon: 'lucide-pill' },
-        { to: '/give-out', short: 'Give out', icon: 'lucide-hand-heart', primary: true },
-        { to: '/requests', short: 'Requests', icon: 'lucide-clipboard-list', badge: pending.value },
-        { to: '/reports', short: 'Reports', icon: 'lucide-chart-no-axes-column' },
-      ],
-)
+const pending = computed(() => (alerts.data?.pending.length || 0) + (alerts.data?.issues?.length || 0))
+const badge = (item) => item.name === 'requests' && pending.value > 0
+const menu = computed(() => sections(session))
+const mobileNav = computed(() => tabs(session))
 
 const failed = computed(() => net.outbox.filter((i) => i.status === 'failed').length)
 

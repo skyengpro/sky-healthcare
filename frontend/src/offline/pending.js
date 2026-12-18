@@ -22,12 +22,31 @@ function stockDeltas(items) {
   for (const i of items) {
     const m = short(i.method)
     if (m === 'add_stock') add(i.data.medicine, num(i.data.qty))
-    else if (m === 'give_out') add(i.data.medicine, -num(i.data.qty))
+    // give_out only asks: the stock stays as it is until a clinic administrator approves
     else if (m === 'record_procedure' && i.data.complete) for (const r of i.data.items || []) add(r.medicine, -num(r.qty))
     // finishing a planned treatment: the medicines it uses are named by the screen that asked (meta.items)
     else if (m === 'complete_procedure') for (const r of (i.meta || {}).items || []) add(r.medicine, -num(r.qty))
   }
   return d
+}
+
+/** Quantities asked to leave the store by the waiting changes: {medicine: {all, expired}}. The stock stays as it is. */
+function askedOut(items) {
+  const asked = {}
+  for (const { method, data } of items) if (short(method) === 'give_out') {
+    const a = (asked[data.medicine] ||= { all: 0, expired: 0 })
+    a.all += num(data.qty)
+    if (data.reason === 'Expired stock') a.expired += num(data.qty)
+  }
+  return asked
+}
+const withAsked = (row, a) =>
+  a ? { ...row, waiting_out: num(row.waiting_out) + a.all, waiting_out_expired: num(row.waiting_out_expired) + a.expired } : row
+
+function issueRow(i) {
+  const { medicine, qty, reason, recipient } = i.data
+  const line = { medicine, medicine_name: (i.meta || {}).medicine_name || medicine, qty: num(qty), unit: '' }
+  return { name: i.id, date: i.data.date || localDate(i.at), ...line, items: [line], reason, recipient, state: 'pending', mine: true, pending: true }
 }
 
 function withStatus(row) {
@@ -106,6 +125,13 @@ function vitalsOf(v = {}) {
   return { temperature: v.temperature || '', pulse: v.pulse || '', bp, respiratory_rate: v.respiratory_rate || '', weight: v.weight || '', height: v.height || '' }
 }
 
+// a reading of vital signs waiting to be sent, as the patient file lists it
+function vitalsRow(i) {
+  const v = i.data.vitals || {}
+  return { name: i.localId || i.id, patient: i.data.patient, signs_date: i.data.date || localDate(i.at), signs_time: '', ...vitalsOf(v),
+    bp_systolic: v.bp_systolic || '', bp_diastolic: v.bp_diastolic || '', docstatus: 1, encounter: null, by: '', can_cancel: false, pending: true }
+}
+
 function consultationDetail(i, name, old = {}) {
   const d = i.data
   const row = consultationRow(i, name, old)
@@ -143,7 +169,6 @@ function movementRows(items, filter = {}) {
   for (const i of items) {
     const m = short(i.method)
     if (m === 'add_stock') push(i, 'in', i.data.medicine, i.data.qty, 'Received')
-    else if (m === 'give_out') push(i, 'out', i.data.medicine, i.data.qty, i.data.reason, i.data.recipient)
     else if (m === 'record_procedure' && Number(i.data.complete)) for (const r of i.data.items || []) push(i, 'out', r.medicine, r.qty, 'Used in a procedure', (i.meta || {}).patient_name)
     else if (m === 'complete_procedure') for (const r of (i.meta || {}).items || []) push(i, 'out', r.medicine, r.qty, 'Used in a procedure', (i.meta || {}).patient_name)
   }
@@ -160,9 +185,10 @@ export function overlay(method, params, data, outbox) {
     case 'medicines': {
       if (!Array.isArray(data)) return data
       const deltas = stockDeltas(items)
+      const asked = askedOut(items)
       const edits = items.filter((i) => short(i.method) === 'save_medicine' && i.data.code)
       let rows = data.map((r) => {
-        let row = r
+        let row = withAsked(r, asked[r.code])
         for (const e of edits) if (e.data.code === r.code)
           row = { ...row, name: e.data.name, category: e.data.category, form: e.data.form || '', strength: e.data.strength || '', location: e.data.location || '', minimum: num(e.data.minimum), pending: true }
         const n = deltaFor(deltas, r.code, r.name)
@@ -183,7 +209,7 @@ export function overlay(method, params, data, outbox) {
       const n = deltaFor(deltas, code, data ? data.name : created?.data.name)
       const edit = items.filter((i) => short(i.method) === 'save_medicine' && i.data.code === code).pop()
       if (!data && !created) return data
-      let m = data ? { ...data } : { ...medicineRow(created, code), movements: [], batches: [] }
+      let m = withAsked(data ? { ...data } : { ...medicineRow(created, code), movements: [], batches: [] }, askedOut(items)[code])
       if (edit) Object.assign(m, { name: edit.data.name, category: edit.data.category, form: edit.data.form || '', strength: edit.data.strength || '', location: edit.data.location || '', minimum: num(edit.data.minimum) })
       if (n) m = withStatus({ ...m, stock: Math.max(0, num(m.stock) + n) })
       const own = movementRows(items.filter((i) => [code, m.name].includes(i.data.medicine) || (i.data.items || []).concat((i.meta || {}).items || []).some((r) => [code, m.name].includes(r.medicine))), {}).filter((r) => [code, m.name].includes(r.medicine))
@@ -219,6 +245,9 @@ export function overlay(method, params, data, outbox) {
           return f ? { ...row, encounter_comment: f.data.notes || '', symptoms: f.data.symptoms || [], diagnoses: f.data.diagnoses || [], pending: true } : row
         }),
       ]
+      const readings = items.filter((i) => short(i.method) === 'save_vitals' && i.data.patient === name).map((i) => vitalsRow(i)).reverse()
+      const struck = new Set(items.filter((i) => short(i.method) === 'cancel_vitals').map((i) => i.data.name))
+      p.vitals = [...readings, ...(p.vitals || []).filter((v) => !struck.has(v.name))]
       const recorded = items.filter((i) => short(i.method) === 'record_procedure' && i.data.patient === name)
       p.procedures = [...recorded.map((i) => procedureRow(i, i.localId || i.id, p.patient_name)).reverse(), ...(p.procedures || [])]
       const requests = answered(items)
@@ -290,6 +319,10 @@ export function overlay(method, params, data, outbox) {
       }
       return rows
     }
+    case 'issues': {
+      if (!Array.isArray(data) || !['', 'all', 'pending'].includes(params?.status || '')) return data
+      return [...items.filter((i) => short(i.method) === 'give_out').map(issueRow).reverse(), ...data]
+    }
     case 'requests': {
       if (!Array.isArray(data)) return data
       const saves = items.filter((i) => short(i.method) === 'request_stock')
@@ -307,7 +340,8 @@ export function overlay(method, params, data, outbox) {
 /** Waiting changes that belong to a patient (a consultation, a treatment), for the patient's file. */
 export function pendingForPatient(outbox, patient) {
   return live(outbox).filter(
-    (i) => (['save_consultation', 'record_procedure'].includes(short(i.method)) && i.data.patient === patient) || i.localId === patient,
+    (i) => (['save_consultation', 'record_procedure', 'save_vitals'].includes(short(i.method)) && i.data.patient === patient)
+      || (short(i.method) === 'cancel_vitals' && (i.meta || {}).patient === patient) || i.localId === patient,
   )
 }
 export const waitingTemplates = (outbox) => pendingOf(outbox, 'save_procedure_template')
