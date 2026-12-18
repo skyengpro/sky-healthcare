@@ -153,4 +153,6 @@ export function confirmLogout() {
 }
 
 export const can = (cap) => session.capabilities.includes(cap)
+/** Whether the person follows the requests to give stock out: those who ask, and those who approve. */
+export const seesIssues = () => can('issue.request') || can('issue.approve')
 export const canOpen = (page, params) => opens(session, page, params)

@@ -1129,8 +1129,13 @@ def _issue_states(names):
 
 @frappe.whitelist()
 @_reads("issue.request", "issue.approve")
-def issues(status: str | None = None, limit: int | str = 100):
-	"""The center's issue requests: those waiting first, then the newest."""
+def issues(
+	status: str | None = None,
+	limit: int | str = 100,
+	from_date: str | None = None,
+	to_date: str | None = None,
+):
+	"""The center's issue requests: those waiting first, then the newest. The dates are those of the request."""
 	rows = frappe.db.sql(
 		"""
 		select mr.name, mr.custom_request_number as number, mr.transaction_date as date, mr.docstatus, mr.modified,
@@ -1138,9 +1143,17 @@ def issues(status: str | None = None, limit: int | str = 100):
 			mr.custom_decision_note as note, mr.owner, mr.modified_by
 		from `tabMaterial Request` mr
 		where mr.material_request_type = %(issue)s and mr.custom_health_center = %(center)s
+			and (%(from_date)s is null or mr.transaction_date >= %(from_date)s)
+			and (%(to_date)s is null or mr.transaction_date <= %(to_date)s)
 		order by (mr.docstatus = 0 and mr.custom_rejected = 0) desc, mr.creation desc limit %(limit)s
 		""",
-		{"issue": ISSUE, "limit": _limit(limit), "center": centers.name()},
+		{
+			"issue": ISSUE,
+			"limit": _limit(limit),
+			"center": centers.name(),
+			"from_date": from_date or None,
+			"to_date": to_date or None,
+		},
 		as_dict=True,
 	)
 	found = [r.name for r in rows]
@@ -1162,13 +1175,20 @@ def issues(status: str | None = None, limit: int | str = 100):
 			names.get(entry.owner, entry.owner) if entry else last if r.state == "rejected" else None
 		)
 		r.cancelled_by = last if r.state == "cancelled" else None
-		mine = r.owner == _owner()
+		r.mine = r.owner == _owner()
 		r.can_edit = r.state == "pending" and _can_edit_request(r.owner)
-		r.can_decide = r.state == "pending" and not mine and rbac.can("issue.approve")
+		r.can_decide = r.state == "pending" and not r.mine and rbac.can("issue.approve")
 		r.can_cancel = r.state == "approved" and rbac.can("issue.approve")
 	if status and status != "all":
 		rows = [r for r in rows if r.state == status]
 	return rows
+
+
+def _issues_to_decide():
+	"""The issue requests that wait for the caller: none for someone who may not approve."""
+	if not rbac.can("issue.approve"):
+		return []
+	return [r for r in issues(limit=1000) if r.can_decide]
 
 
 # ------------------------------------------------------------------ requests
@@ -1478,9 +1498,12 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 		select sle.posting_date as date, sle.creation, sle.item_code as medicine, i.item_name as medicine_name,
 			sle.actual_qty as qty, sle.stock_uom as unit, sle.batch_no as batch, sle.voucher_no as entry, se.owner,
 			se.custom_reason as reason, se.custom_recipient as recipient, se.stock_entry_type as type, se.docstatus as se_status,
-			sle.qty_after_transaction as balance
+			sle.qty_after_transaction as balance, mr.owner as requester
 		from `tabStock Ledger Entry` sle
 		join `tabStock Entry` se on se.name = sle.voucher_no
+		left join `tabStock Entry Detail` sed on sed.name = sle.voucher_detail_no
+		left join `tabMaterial Request` mr on mr.name = sed.material_request
+			and mr.material_request_type = 'Material Issue'
 		left join `tabItem` i on i.name = sle.item_code
 		where sle.warehouse = %(wh)s
 			and sle.voucher_type = 'Stock Entry'
@@ -1508,7 +1531,7 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 			as_dict=True,
 		):
 			bundle_batches[(b.voucher_no, b.item_code)] = b.batches
-	names = _user_names(r.owner for r in rows)
+	names = _user_names(u for r in rows for u in (r.owner, r.requester))
 	clinical = rbac.can("patient.read")
 	for r in rows:
 		if r.reason in PATIENT_REASONS and not clinical:
@@ -1519,7 +1542,10 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 		r.direction = "in" if flt(r.qty) > 0 else "out"
 		r.qty = abs(flt(r.qty))
 		r.batch = r.batch or bundle_batches.get((r.entry, r.medicine))
+		# for stock given out, `by` approved what `requested_by` asked for
 		r.by = names.get(r.owner, r.owner)
+		requester = r.pop("requester")
+		r.requested_by = names.get(requester, requester) if requester else None
 		if r.direction == "in" and not r.reason:
 			r.reason = "Received" if r.type == "Material Receipt" else r.type
 	return rows
@@ -1614,6 +1640,7 @@ def dashboard():
 			"expiring": len({r.medicine for r in exp if not r.expired}),
 			"expired": len({r.medicine for r in exp if r.expired}),
 			"pending": len([r for r in reqs if r.state == "pending"]),
+			"issues_to_decide": len(_issues_to_decide()),
 		},
 		"low": sorted(low, key=lambda m: m.stock - m.minimum)[:6],
 		"expiring": exp[:6],
@@ -1692,6 +1719,7 @@ def notifications():
 		"low": sorted([m for m in meds if m.is_low or m.is_out], key=lambda m: m.stock - m.minimum),
 		"expiring": [r for r in exp if not r.expired],
 		"pending": pending,
+		"issues": _issues_to_decide(),
 		"log": log,
 		"unread": len([n for n in log if not n.read]),
 	}

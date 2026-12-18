@@ -1,4 +1,4 @@
-import { lang } from './i18n'
+import { lang, t } from './i18n'
 import { session } from './session'
 
 const locale = () => (lang.value === 'fr' ? 'fr-FR' : 'en-GB')
@@ -33,6 +33,9 @@ export function nowLocal() {
   const d = new Date()
   return `${today()}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+/** Who is behind a stock movement. Stock given out has two people: one asked, another approved. */
+export const people = (m) => (m.requested_by ? t('asked by {0}, approved by {1}', m.requested_by, m.by) : m.by)
 
 export function today() {
   const d = new Date()

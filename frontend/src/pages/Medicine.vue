@@ -33,6 +33,10 @@
             <span class="text-[15px] text-ink-mute">{{ t(m.unit) }}</span>
           </div>
           <BlisterGauge class="mt-4" :stock="m.stock" :minimum="m.minimum" :cells="10" size="lg" />
+          <p v-if="m.waiting_out > 0" class="mt-3 flex items-center gap-1.5 text-[12.5px] text-info">
+            <span class="lucide-hourglass size-3.5 shrink-0" />
+            <component :is="seesIssues() ? 'RouterLink' : 'span'" :to="seesIssues() ? '/requests?type=out&status=pending' : undefined" :class="seesIssues() && 'hover:underline'">{{ t('Waiting to go out: {0}', num(m.waiting_out)) }}</component>
+          </p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 xl:contents">
           <div class="border-b border-line p-5 sm:border-b-0 sm:border-r md:p-6">
@@ -95,7 +99,7 @@
               <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-[14px] font-semibold text-ink">{{ t(x.reason) }}<span v-if="x.recipient" class="font-normal text-ink-mute"> · {{ x.recipient }}</span> <CancelledTag v-if="x.cancelled" class="ml-1 align-middle" /></div>
-                  <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ date(x.date) }} · {{ x.by }}<template v-if="x.batch"> · <span class="font-label text-[11.5px]">{{ x.batch }}</span></template></div>
+                  <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ date(x.date) }} · {{ people(x) }}<template v-if="x.batch"> · <span class="font-label text-[11.5px]">{{ x.batch }}</span></template></div>
                 </div>
                 <div class="text-right">
                   <div class="font-display text-[19px] leading-none tabular" :class="[x.direction === 'in' ? 'text-apo' : 'text-ink', x.cancelled && 'line-through opacity-50']">
@@ -127,9 +131,9 @@ import ExpiryChip from '@/components/ExpiryChip.vue'
 import BlisterGauge from '@/components/BlisterGauge.vue'
 import { get, post } from '@/api'
 import { t } from '@/i18n'
-import { date, num } from '@/format'
+import { date, num, people } from '@/format'
 import { kindOf } from '@/kinds'
-import { can, canOpen } from '@/session'
+import { can, canOpen, seesIssues } from '@/session'
 import { ui, changed, openAddStock, openMedicine, openRequest } from '@/ui'
 
 const props = defineProps({ code: String })

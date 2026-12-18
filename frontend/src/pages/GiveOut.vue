@@ -65,6 +65,19 @@
         </div>
       </form>
 
+      <div class="space-y-4">
+      <Panel v-if="waiting.length" :title="t('Waiting for approval')" :count="waiting.length">
+        <ul class="px-2 pb-2">
+          <li v-for="x in waiting.slice(0, 5)" :key="x.name" class="flex items-center gap-3 rounded-[12px] px-3 py-2.5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2"><span class="truncate text-[14px] font-semibold text-ink">{{ x.medicine_name }}</span><PendingTag :show="x.pending" /></div>
+              <div class="truncate text-[12.5px] text-ink-mute">{{ t(x.reason || '') }}<template v-if="x.requested_by"> · {{ x.requested_by }}</template></div>
+            </div>
+            <div class="font-display text-[19px] leading-none text-ink-mute tabular">{{ num(x.qty) }}</div>
+          </li>
+        </ul>
+        <RouterLink to="/requests?type=out" class="block px-5 pb-4 text-[13px] font-medium text-ink-soft hover:text-ink">{{ t('See all') }} →</RouterLink>
+      </Panel>
       <Panel :title="t('Given out recently')" :count="recent.length || null">
         <EmptyState v-if="!recent.length" icon="lucide-hand-heart" :title="t('Nothing given out yet')" />
         <ul v-else class="px-2 pb-2">
@@ -80,6 +93,7 @@
           </li>
         </ul>
       </Panel>
+      </div>
     </div>
   </div>
 </template>
@@ -91,6 +105,7 @@ import { FormControl, toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import CancelledTag from '@/components/CancelledTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import PendingTag from '@/components/PendingTag.vue'
 import Panel from '@/components/Panel.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import MedicinePicker from '@/components/MedicinePicker.vue'
@@ -113,6 +128,7 @@ const picked = ref(null)
 const saving = ref(false)
 const error = ref('')
 const recent = ref([])
+const waiting = ref([])
 
 const expiredReason = computed(() => form.reason === 'Expired stock')
 // asked for already and still waiting for approval: kept on the shelf, but not to be asked for twice
@@ -149,6 +165,9 @@ async function save() {
 }
 
 async function loadRecent() {
+  try {
+    waiting.value = (await get('issues')).filter((r) => r.state === 'pending')
+  } catch {}
   try {
     recent.value = await get('movements', { kind: 'out', limit: 12 })
   } catch {}

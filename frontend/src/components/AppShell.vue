@@ -215,7 +215,7 @@ function toggleFold() {
   } catch {}
 }
 
-const pending = computed(() => alerts.data?.pending.length || 0)
+const pending = computed(() => (alerts.data?.pending.length || 0) + (alerts.data?.issues?.length || 0))
 const badge = (item) => item.name === 'requests' && pending.value > 0
 const menu = computed(() => sections(session))
 const mobileNav = computed(() => tabs(session))

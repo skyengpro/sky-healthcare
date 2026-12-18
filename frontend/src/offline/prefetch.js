@@ -29,6 +29,7 @@ function firstReads(session) {
     () => get('notifications'),
     () => get('medicines'),
     () => get('requests'),
+    ['issue.request', 'issue.approve'].some((c) => session.capabilities.includes(c)) && (() => get('issues')),
     () => get('movements', { kind: 'out', limit: 12 }),
     () => get('expiring', { days: 90 }),
     patients && (() => get(H('patients'))),

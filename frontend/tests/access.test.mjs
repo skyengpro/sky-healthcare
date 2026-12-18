@@ -76,6 +76,11 @@ test('the menus are translated', () => {
   for (const w of words) assert.ok(fr[w], w)
 })
 
+test('the screens about stock going out are translated', () => {
+  for (const f of ['components/IssueList.vue', 'pages/GiveOut.vue', 'pages/Requests.vue', 'pages/Reports.vue'])
+    for (const [, w] of read(`../src/${f}`).matchAll(/(?:\bt\(|label: )'([^']+)'/g)) assert.ok(fr[w], `${f}: ${w}`)
+})
+
 test('the copy on the device stays only for the same person, center and rights', () => {
   const boot = (over = {}) => ({ user: { name: 'a', email: 'a@x.org' }, center: { name: 'A' }, capabilities: ['stock.read', 'patient.read'], ...over })
   const before = scopeOf(boot())

@@ -325,6 +325,63 @@ class TestChangingAndCancelling(IssueCase):
 		self.assertEqual(self.row(name).state, "cancelled")
 
 
+class TestWhoIsTold(IssueCase):
+	def told(self, name):
+		return set(
+			frappe.get_all(
+				"Notification Log",
+				filters={"document_type": "Material Request", "document_name": name},
+				pluck="for_user",
+			)
+		)
+
+	def test_only_the_clinic_admins_of_the_center_are_told(self):
+		stranger = make_staff(rbac.CLINIC_ADMIN, center=make_center())
+		self.receive(5)
+		told = self.told(self.ask())
+		self.assertEqual(told, {self.admin, self.admin2})
+		self.assertNotIn(stranger, told)
+
+	def test_what_waits_is_counted_for_those_who_decide_only(self):
+		self.receive(5)
+		before = run_as(self.admin, api.dashboard)["counts"]["issues_to_decide"]
+		name = self.ask()
+		self.assertEqual(run_as(self.admin, api.dashboard)["counts"]["issues_to_decide"], before + 1)
+		self.assertIn(name, [r.name for r in run_as(self.admin, api.notifications)["issues"]])
+		for user in (self.stock, self.doctor, self.nurse):
+			self.assertEqual(run_as(user, api.dashboard)["counts"]["issues_to_decide"], 0)
+			self.assertEqual(run_as(user, api.notifications)["issues"], [])
+		self.decide(name)
+		self.assertEqual(run_as(self.admin, api.dashboard)["counts"]["issues_to_decide"], before)
+
+	def test_the_history_names_who_asked_and_who_approved(self):
+		for user, full_name in ((self.stock, "Ada Asks"), (self.admin, "Ben Approves")):
+			frappe.db.set_value("User", user, "full_name", full_name)
+		self.receive(5)
+		name = self.ask(2)
+		self.decide(name)
+		given, received = run_as(self.stock, api.movements, medicine=self.item)
+		self.assertEqual((given.requested_by, given.by, given.qty), ("Ada Asks", "Ben Approves", 2))
+		self.assertEqual((received.requested_by, received.by), (None, "Ada Asks"))
+		run_as(self.admin, api.cancel_issue, name, "Mistake")
+		rows = run_as(self.stock, api.movements, medicine=self.item)
+		given = next(r for r in rows if r.direction == "out")
+		self.assertEqual((given.cancelled, given.requested_by), (True, "Ada Asks"))
+
+	def test_the_list_is_filtered_by_state_and_day(self):
+		self.receive(10)
+		old, new, refused = self.ask(1, date=add_days(nowdate(), -5)), self.ask(1), self.ask(1)
+		self.decide(refused, "reject")
+
+		def found(**kwargs):
+			return {r.name for r in run_as(self.admin, api.issues, **kwargs)} & {old, new, refused}
+
+		self.assertEqual(found(status="pending"), {old, new})
+		self.assertEqual(found(status="rejected"), {refused})
+		self.assertEqual(found(from_date=nowdate()), {new, refused})
+		self.assertEqual(found(to_date=add_days(nowdate(), -1)), {old})
+
+
 class TestSimultaneousDecisions(IntegrationTestCase):
 	"""Two people on two database connections. What they share is committed, so it stays in the test site."""
 

@@ -30,6 +30,25 @@ function stockDeltas(items) {
   return d
 }
 
+/** Quantities asked to leave the store by the waiting changes: {medicine: {all, expired}}. The stock stays as it is. */
+function askedOut(items) {
+  const asked = {}
+  for (const { method, data } of items) if (short(method) === 'give_out') {
+    const a = (asked[data.medicine] ||= { all: 0, expired: 0 })
+    a.all += num(data.qty)
+    if (data.reason === 'Expired stock') a.expired += num(data.qty)
+  }
+  return asked
+}
+const withAsked = (row, a) =>
+  a ? { ...row, waiting_out: num(row.waiting_out) + a.all, waiting_out_expired: num(row.waiting_out_expired) + a.expired } : row
+
+function issueRow(i) {
+  const { medicine, qty, reason, recipient } = i.data
+  const line = { medicine, medicine_name: (i.meta || {}).medicine_name || medicine, qty: num(qty), unit: '' }
+  return { name: i.id, date: i.data.date || localDate(i.at), ...line, items: [line], reason, recipient, state: 'pending', mine: true, pending: true }
+}
+
 function withStatus(row) {
   const out = row.stock <= 0
   const low = !out && row.stock <= (row.minimum || 0)
@@ -166,9 +185,10 @@ export function overlay(method, params, data, outbox) {
     case 'medicines': {
       if (!Array.isArray(data)) return data
       const deltas = stockDeltas(items)
+      const asked = askedOut(items)
       const edits = items.filter((i) => short(i.method) === 'save_medicine' && i.data.code)
       let rows = data.map((r) => {
-        let row = r
+        let row = withAsked(r, asked[r.code])
         for (const e of edits) if (e.data.code === r.code)
           row = { ...row, name: e.data.name, category: e.data.category, form: e.data.form || '', strength: e.data.strength || '', location: e.data.location || '', minimum: num(e.data.minimum), pending: true }
         const n = deltaFor(deltas, r.code, r.name)
@@ -189,7 +209,7 @@ export function overlay(method, params, data, outbox) {
       const n = deltaFor(deltas, code, data ? data.name : created?.data.name)
       const edit = items.filter((i) => short(i.method) === 'save_medicine' && i.data.code === code).pop()
       if (!data && !created) return data
-      let m = data ? { ...data } : { ...medicineRow(created, code), movements: [], batches: [] }
+      let m = withAsked(data ? { ...data } : { ...medicineRow(created, code), movements: [], batches: [] }, askedOut(items)[code])
       if (edit) Object.assign(m, { name: edit.data.name, category: edit.data.category, form: edit.data.form || '', strength: edit.data.strength || '', location: edit.data.location || '', minimum: num(edit.data.minimum) })
       if (n) m = withStatus({ ...m, stock: Math.max(0, num(m.stock) + n) })
       const own = movementRows(items.filter((i) => [code, m.name].includes(i.data.medicine) || (i.data.items || []).concat((i.meta || {}).items || []).some((r) => [code, m.name].includes(r.medicine))), {}).filter((r) => [code, m.name].includes(r.medicine))
@@ -298,6 +318,10 @@ export function overlay(method, params, data, outbox) {
         else if (short(i.method) === 'add_lab_test' && !rows.some(same)) rows = [...rows, { name: i.data.name, used: 0, pending: true }]
       }
       return rows
+    }
+    case 'issues': {
+      if (!Array.isArray(data) || !['', 'all', 'pending'].includes(params?.status || '')) return data
+      return [...items.filter((i) => short(i.method) === 'give_out').map(issueRow).reverse(), ...data]
     }
     case 'requests': {
       if (!Array.isArray(data)) return data

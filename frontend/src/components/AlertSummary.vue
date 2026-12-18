@@ -35,6 +35,8 @@ const items = computed(() => {
       title: t('{0} product(s) expiring within 90 days', new Set(d.expiring.map((x) => x.medicine)).size), text: names(d.expiring) },
     d.pending.length && { key: 'pending', to: '/requests?status=pending', icon: 'lucide-clipboard-list', tone: 'bg-info-soft text-info',
       title: t('{0} request(s) waiting for your approval', d.pending.length), text: names(d.pending) },
+    d.issues?.length && { key: 'issues', to: '/requests?type=out&status=pending', icon: 'lucide-hand-heart', tone: 'bg-info-soft text-info',
+      title: t('{0} stock out(s) waiting for your approval', d.issues.length), text: names(d.issues) },
   ].filter(Boolean)
 })
 </script>

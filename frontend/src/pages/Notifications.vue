@@ -99,6 +99,13 @@ const groups = computed(() => {
       title: t('{0} request(s) waiting for your approval', d.value.pending.length),
       rows: d.value.pending.slice(0, 5).map((r) => ({ key: r.name, name: `${r.medicine_name} × ${num(r.qty)}`, to: '/requests?status=pending',
         sub: `${r.requested_by} · ${t(r.urgency || 'Routine')}`, action: { label: t('Review'), to: '/requests?status=pending' } })) })
+  if (d.value.issues?.length) {
+    const to = '/requests?type=out&status=pending'
+    out.push({ key: 'issues', icon: 'lucide-hand-heart', tone: 'bg-info-soft text-info', to,
+      title: t('{0} stock out(s) waiting for your approval', d.value.issues.length),
+      rows: d.value.issues.slice(0, 5).map((r) => ({ key: r.name, name: `${r.medicine_name} × ${num(r.qty)}`, to,
+        sub: `${r.requested_by} · ${t(r.reason || '')}`, action: { label: t('Review'), to } })) })
+  }
   return out
 })
 

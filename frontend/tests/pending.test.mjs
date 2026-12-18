@@ -29,6 +29,21 @@ test('asking to give stock out moves nothing: an administrator has to approve fi
   const ask = [item('sky_healthcare.api.give_out', { medicine: 'Para', qty: 8, reason: 'Damaged stock' })]
   assert.equal(overlay('medicines', {}, [med], ask)[0].stock, 10)
   assert.deepEqual(overlay('movements', { kind: 'out' }, [], ask), [])
+  const [row] = overlay('medicines', {}, [{ ...med, waiting_out: 1 }], ask)
+  assert.deepEqual([row.waiting_out, row.waiting_out_expired], [9, 0])
+  const expired = item('give_out', { medicine: 'Para', qty: 2, reason: 'Expired stock' })
+  const one = overlay('medicine', { code: 'Para' }, { ...med, movements: [] }, [...ask, expired])
+  assert.deepEqual([one.stock, one.waiting_out, one.waiting_out_expired], [10, 10, 2])
+})
+
+test('a stock out asked for offline is listed first, waiting, with nothing to decide', () => {
+  const ask = item('give_out', { medicine: 'Para', qty: 8, reason: 'Damaged stock' }, { meta: { medicine_name: 'Paracetamol' } })
+  const kept = [{ name: 'MR-1', state: 'approved' }]
+  const rows = overlay('issues', {}, kept, [ask])
+  assert.equal(rows.length, 2)
+  assert.deepEqual([rows[0].medicine_name, rows[0].state, rows[0].pending], ['Paracetamol', 'pending', true])
+  assert.ok(!rows[0].can_decide && !rows[0].can_edit)
+  assert.equal(overlay('issues', { status: 'approved' }, kept, [ask]), kept)
 })
 
 test('stock is never counted twice when code and name are the same text', () => {

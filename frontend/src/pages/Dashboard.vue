@@ -29,6 +29,12 @@
           :hint="data.care.new_patients ? t('{0} new this month', data.care.new_patients) : t('None yet')" />
       </div>
 
+      <div v-if="c.issues_to_decide" class="mt-4 flex flex-wrap items-center gap-3 rounded-[16px] border border-info/20 bg-info-soft px-4 py-3 text-info">
+        <span class="lucide-hand-heart size-5 shrink-0" />
+        <div class="min-w-0 flex-1 text-[13.5px]"><b>{{ t('{0} stock out(s) waiting for your approval', c.issues_to_decide) }}</b></div>
+        <Btn size="sm" variant="brand" :label="t('Review')" to="/requests?type=out&status=pending" />
+      </div>
+
       <!-- care: only with Frappe Health -->
       <template v-if="data.care">
         <template v-if="h">
@@ -158,6 +164,7 @@ const summary = computed(() => {
   if (c.value.expired) parts.push(t('{0} with expired stock', c.value.expired))
   else if (c.value.expiring) parts.push(t('{0} expiring soon', c.value.expiring))
   if (can('purchase.decide') && c.value.pending) parts.push(t('{0} request(s) to approve', c.value.pending))
+  if (c.value.issues_to_decide) parts.push(t('{0} stock out(s) to approve', c.value.issues_to_decide))
   if (data.value?.care?.planned) parts.push(t('{0} treatment(s) planned', data.value.care.planned))
   return parts.length ? parts.join(' · ') : t('Everything is in order today.')
 })

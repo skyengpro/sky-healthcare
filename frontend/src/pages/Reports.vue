@@ -16,15 +16,20 @@
 
     <!-- filters -->
     <div class="no-print mb-4 flex flex-wrap items-end gap-3">
-      <template v-if="tab === 'movements'">
+      <template v-if="tab === 'movements' || tab === 'issues'">
         <div class="w-[calc(50%-6px)] sm:w-44"><FormControl v-model="from" type="date" format="D MMM YYYY" :placeholder="t('Select a date')" variant="outline" :label="t('From')" size="md" /></div>
         <div class="w-[calc(50%-6px)] sm:w-44"><FormControl v-model="to" type="date" format="D MMM YYYY" :placeholder="t('Select a date')" variant="outline" :label="t('To')" size="md" /></div>
+        <div v-if="tab === 'issues'" class="w-full sm:w-56">
+          <FormControl v-model="issueState" type="select" :label="t('Status')" variant="outline" size="md" :options="states.map((s) => ({ label: t(s.label), value: s.value }))" />
+        </div>
+        <template v-else>
         <div class="w-[calc(50%-6px)] sm:w-40">
           <FormControl v-model="kind" type="select" :label="t('Type')" variant="outline" size="md"
             :options="[{ label: t('All'), value: '' }, { label: t('Stock in'), value: 'in' }, { label: t('Stock out'), value: 'out' }]" />
         </div>
         <div class="w-full sm:w-72"><MedicinePicker v-model="medicine" :label="t('Product')" size="md" /></div>
         <Btn v-if="medicine" variant="ghost" icon="lucide-x" :label="t('Any product')" @click="medicine = null" />
+        </template>
       </template>
       <div v-else-if="tab === 'expiry'" class="w-52">
         <FormControl v-model="days" type="select" :label="t('Expiring within')" variant="outline" size="md"
@@ -50,6 +55,7 @@
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2"><span class="truncate text-[14px] font-semibold text-ink">{{ r.medicine_name }}</span><CancelledTag v-if="r.cancelled" /></div>
             <div class="mt-0.5 truncate text-[12px] text-ink-mute">{{ date(r.date) }} · {{ t(r.reason || '') }}<template v-if="r.recipient"> · {{ r.recipient }}</template></div>
+            <div v-if="r.requested_by" class="mt-0.5 truncate text-[12px] text-ink-mute">{{ people(r) }}</div>
           </div>
           <div class="shrink-0 text-right">
             <div class="font-display text-[19px] leading-none tabular" :class="[r.direction === 'in' ? 'text-apo' : 'text-ink', r.cancelled && 'line-through opacity-50']">{{ r.direction === 'in' ? '+' : '−' }}{{ num(r.qty) }}</div>
@@ -71,8 +77,42 @@
               {{ r.direction === 'in' ? '+' : '−' }}{{ num(r.qty) }}</td>
             <td class="px-3 py-3 text-ink-soft">{{ t(r.reason || '') }}<span v-if="r.recipient" class="text-ink-mute"> · {{ r.recipient }}</span></td>
             <td class="font-label hidden px-3 py-3 text-[11.5px] text-ink-mute xl:table-cell">{{ r.batch || '—' }}</td>
-            <td class="hidden px-3 py-3 text-ink-soft xl:table-cell">{{ r.by }}</td>
+            <td class="hidden px-3 py-3 text-ink-soft xl:table-cell">{{ people(r) }}</td>
             <td class="py-3 pl-3 pr-6 text-right text-ink-mute tabular">{{ r.cancelled ? '—' : num(r.balance) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      </template>
+
+      <template v-else-if="tab === 'issues'">
+      <ul class="divide-y divide-line/70 lg:hidden">
+        <li v-for="r in paged.items.value" :key="r.name" class="flex items-center gap-3 px-4 py-3.5">
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[14px] font-semibold text-ink">{{ r.medicine_name }}</div>
+            <div class="mt-0.5 truncate text-[12px] text-ink-mute">{{ date(r.date) }} · {{ t(r.reason || '') }}</div>
+            <div class="mt-0.5 truncate text-[12px] text-ink-mute">{{ r.requested_by }}<template v-if="r.decided_by"> → {{ r.decided_by }}</template></div>
+          </div>
+          <div class="shrink-0 text-right">
+            <div class="font-display text-[19px] leading-none text-ink tabular">{{ num(r.qty) }}</div>
+            <StatusBadge class="mt-1.5" :status="r.state" />
+          </div>
+        </li>
+      </ul>
+      <table class="hidden w-full text-left text-[13.5px] lg:table">
+        <thead><tr class="border-b border-line text-[12px] text-ink-mute">
+          <th class="py-3.5 pl-6 pr-3 font-medium">{{ t('Date') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Product') }}</th>
+          <th class="px-3 py-3.5 text-right font-medium">{{ t('Quantity') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Reason') }}</th>
+          <th class="px-3 py-3.5 font-medium">{{ t('Asked by') }}</th><th class="px-3 py-3.5 font-medium">{{ t('Decided by') }}</th>
+          <th class="py-3.5 pl-3 pr-6 font-medium">{{ t('Status') }}</th></tr></thead>
+        <tbody>
+          <tr v-for="r in paged.items.value" :key="r.name" class="border-b border-line/70 last:border-0">
+            <td class="whitespace-nowrap py-3 pl-6 pr-3 text-ink-mute">{{ date(r.date) }}</td>
+            <td class="px-3 py-3 font-semibold text-ink">{{ r.medicine_name }}</td>
+            <td class="px-3 py-3 text-right font-display text-[17px] text-ink tabular">{{ num(r.qty) }}</td>
+            <td class="px-3 py-3 text-ink-soft">{{ t(r.reason || '') }}</td>
+            <td class="px-3 py-3 text-ink-soft">{{ r.requested_by }}</td>
+            <td class="px-3 py-3 text-ink-soft">{{ r.decided_by || '—' }}</td>
+            <td class="py-3 pl-3 pr-6"><StatusBadge :status="r.state" /></td>
           </tr>
         </tbody>
       </table>
@@ -164,17 +204,26 @@ import CancelledTag from '@/components/CancelledTag.vue'
 import { usePaged } from '@/paging'
 import { get } from '@/api'
 import { t } from '@/i18n'
-import { date, downloadCsv, num, today } from '@/format'
+import { date, downloadCsv, num, people, today } from '@/format'
+import { seesIssues } from '@/session'
 import { ui } from '@/ui'
 
 const route = useRoute()
 const router = useRouter()
 const tabs = [
   { value: 'movements', label: 'Movements', icon: 'lucide-arrow-left-right' },
+  ...(seesIssues() ? [{ value: 'issues', label: 'Stock out requests', icon: 'lucide-hand-heart' }] : []),
   { value: 'expiry', label: 'Expiry', icon: 'lucide-calendar-clock' },
   { value: 'stock', label: 'Stock levels', icon: 'lucide-boxes' },
 ]
-const tab = ref(route.query.tab || 'movements')
+const states = [
+  { value: 'all', label: 'All' },
+  { value: 'pending', label: 'Waiting for approval' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'cancelled', label: 'Cancelled' },
+]
+const tab = ref(tabs.some((x) => x.value === route.query.tab) ? route.query.tab : 'movements')
 const monthAgo = () => { const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10) }
 const from = ref(monthAgo())
 const to = ref(today())
@@ -182,13 +231,15 @@ const kind = ref('')
 const medicine = ref(null)
 const days = ref('90')
 const stockFilter = ref('all')
+const issueState = ref('all')
 const movements = ref([])
+const issues = ref([])
 const expiry = ref([])
 const allStock = ref([])
 const loading = ref(false)
 
 const stock = computed(() => (stockFilter.value === 'low' ? allStock.value.filter((r) => r.is_low || r.is_out) : allStock.value))
-const current = computed(() => (tab.value === 'movements' ? movements.value : tab.value === 'expiry' ? expiry.value : stock.value))
+const current = computed(() => (tab.value === 'movements' ? movements.value : tab.value === 'issues' ? issues.value : tab.value === 'expiry' ? expiry.value : stock.value))
 
 const paged = usePaged(current, 15)
 
@@ -197,6 +248,8 @@ async function load() {
   try {
     if (tab.value === 'movements')
       movements.value = await get('movements', { from_date: from.value, to_date: to.value, kind: kind.value, medicine: medicine.value, limit: 1000 })
+    else if (tab.value === 'issues')
+      issues.value = await get('issues', { from_date: from.value, to_date: to.value, status: issueState.value, limit: 1000 })
     else if (tab.value === 'expiry') expiry.value = await get('expiring', { days: days.value })
     else allStock.value = await get('medicines')
   } catch (e) {
@@ -209,8 +262,12 @@ async function load() {
 function exportCsv() {
   if (tab.value === 'movements')
     downloadCsv(`movements_${from.value}_${to.value}.csv`,
-      [t('Date'), t('Product'), t('Direction'), t('Quantity'), t('Reason'), t('Recipient'), t('Lot'), t('By'), t('Balance'), t('Status')],
-      movements.value.map((r) => [r.date, r.medicine_name, r.direction === 'in' ? t('In') : t('Out'), r.qty, t(r.reason || ''), r.recipient, r.batch, r.by, r.balance, r.cancelled ? t('Cancelled') : '']))
+      [t('Date'), t('Product'), t('Direction'), t('Quantity'), t('Reason'), t('Recipient'), t('Lot'), t('Asked by'), t('By'), t('Balance'), t('Status')],
+      movements.value.map((r) => [r.date, r.medicine_name, r.direction === 'in' ? t('In') : t('Out'), r.qty, t(r.reason || ''), r.recipient, r.batch, r.requested_by, r.by, r.balance, r.cancelled ? t('Cancelled') : '']))
+  else if (tab.value === 'issues')
+    downloadCsv(`stock_out_requests_${from.value}_${to.value}.csv`,
+      [t('No.'), t('Date'), t('Product'), t('Quantity'), t('Reason'), t('Recipient'), t('Asked by'), t('Decided by'), t('Status'), t('Note')],
+      issues.value.map((r) => [r.number, r.date, r.items.map((i) => `${i.medicine_name} × ${i.qty}`).join(', '), r.qty, t(r.reason || ''), r.recipient, r.requested_by, r.decided_by, t(states.find((s) => s.value === r.state).label), r.note]))
   else if (tab.value === 'expiry')
     downloadCsv(`expiry_${today()}.csv`, [t('Product'), t('Lot'), t('Expiry date'), t('Days left'), t('Quantity'), t('Unit'), t('Location')],
       expiry.value.map((r) => [r.medicine_name, r.batch, r.expiry_date, r.days_left, r.qty, r.unit, r.location]))
@@ -222,6 +279,6 @@ function exportCsv() {
 const print = () => window.print()
 
 watch(tab, () => router.replace({ query: { tab: tab.value } }))
-watch([tab, from, to, kind, medicine, days], load, { immediate: true })
+watch([tab, from, to, kind, medicine, days, issueState], load, { immediate: true })
 watch(() => ui.version, load)
 </script>
