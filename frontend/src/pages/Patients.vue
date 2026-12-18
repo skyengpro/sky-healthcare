@@ -13,6 +13,13 @@
         class="h-11 w-full rounded-full border border-line bg-card pl-11 pr-4 text-[14px] text-ink shadow-card outline-none transition placeholder:text-ink-faint focus:border-apo-mid focus:ring-4 focus:ring-apo/10" />
     </label>
 
+    <div v-if="hospitalCount" class="mb-4 flex gap-1.5">
+      <button v-for="x in [{ value: false, label: t('All patients') }, { value: true, label: t('In hospital') + ' · ' + hospitalCount }]" :key="String(x.value)"
+        class="rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition"
+        :class="onlyInHospital === x.value ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card text-ink-soft hover:border-line-strong hover:text-ink'"
+        @click="onlyInHospital = x.value">{{ x.label }}</button>
+    </div>
+
     <div v-if="!rows" class="surface divide-y divide-line"><div v-for="i in 5" :key="i" class="h-[68px] animate-pulse" /></div>
     <div v-else-if="!filtered.length" class="surface">
       <EmptyState icon="lucide-users-round" :title="search ? t('No patient matches') : t('No patients yet')"
@@ -39,7 +46,7 @@
                 <div class="flex items-center gap-3">
                   <Initials :name="p.patient_name" />
                   <div class="min-w-0">
-                    <div class="flex items-center gap-2 truncate text-[14.5px] font-semibold text-ink">{{ p.patient_name }} <PendingTag :show="p.pending" /></div>
+                    <div class="flex items-center gap-2 truncate text-[14.5px] font-semibold text-ink">{{ p.patient_name }} <PendingTag :show="p.pending" /> <InHospitalTag :show="inHospital(p)" /></div>
                     <div class="mt-0.5 text-[12.5px] text-ink-mute">{{ patientMeta(p) }}</div>
                   </div>
                 </div>
@@ -61,7 +68,7 @@
           <div class="flex items-center gap-3">
             <Initials :name="p.patient_name" />
             <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2 truncate text-[15px] font-semibold text-ink">{{ p.patient_name }} <PendingTag :show="p.pending" /></div>
+              <div class="flex items-center gap-2 truncate text-[15px] font-semibold text-ink">{{ p.patient_name }} <PendingTag :show="p.pending" /> <InHospitalTag :show="inHospital(p)" /></div>
               <div class="mt-0.5 truncate text-[12.5px] text-ink-mute">{{ patientMeta(p) }}</div>
             </div>
           </div>
@@ -80,6 +87,7 @@
 
 <script setup>
 import PendingTag from '@/components/PendingTag.vue'
+import InHospitalTag from '@/components/InHospitalTag.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { toast } from 'frappe-ui'
@@ -98,9 +106,12 @@ import { ui, H, openPatient, openProcedure } from '@/ui'
 const router = useRouter()
 const rows = ref(null)
 const search = ref('')
+const onlyInHospital = ref(false)
+const inHospital = (p) => ['Admission Scheduled', 'Admitted', 'Discharge Scheduled'].includes(p.inpatient_status)
+const hospitalCount = computed(() => (rows.value || []).filter(inHospital).length)
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return (rows.value || []).filter((p) => !q || p.patient_name.toLowerCase().includes(q) || (p.mobile || '').replace(/\s/g, '').includes(q.replace(/\s/g, '')))
+  return (rows.value || []).filter((p) => !(onlyInHospital.value && hospitalCount.value) || inHospital(p)).filter((p) => !q || p.patient_name.toLowerCase().includes(q) || (p.mobile || '').replace(/\s/g, '').includes(q.replace(/\s/g, '')))
 })
 const paged = usePaged(filtered, 12)
 const open = (p) => router.push({ name: 'patient', params: { name: p.name } })

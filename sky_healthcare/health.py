@@ -210,6 +210,7 @@ def patients(search: str | None = None):
 	rows = frappe.db.sql(
 		"""
 		select p.name, p.patient_name, p.first_name, p.last_name, p.sex, p.dob, p.mobile, p.blood_group, p.creation,
+			p.inpatient_status,
 			(select count(*) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as procedures,
 			(select max(cp.start_date) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as last_visit
 		from `tabPatient` p
@@ -254,6 +255,10 @@ def patient(name: str):
 	p.prescriptions = prescriptions(patient=name)
 	p.treatments_requested = treatments_requested(patient=name)
 	p.vitals = _vitals_rows({"patient": name, "docstatus": 1})
+	from sky_healthcare.inpatient import stays
+
+	p.stays = stays(patient=name)
+	p.in_hospital = next((x for x in p.stays if x.in_hospital), None)
 	return p
 
 
@@ -1231,6 +1236,11 @@ def consultation(name: str):
 		)
 		t.done = bool(t.status and t.status.startswith("completed"))
 	r.vitals = (_vitals_rows({"encounter": name, "docstatus": ["<", 2]}) or [None])[0]
+	from sky_healthcare.inpatient import stays
+
+	patient_stays = stays(patient=r.patient)
+	r.stay = next((x for x in patient_stays if x.admission_encounter == name), None)
+	r.patient_in_hospital = any(x.in_hospital for x in patient_stays)
 	return r
 
 

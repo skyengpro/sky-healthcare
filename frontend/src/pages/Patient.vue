@@ -6,6 +6,7 @@
         <template #meta>
           <div class="mt-3 flex flex-wrap items-center gap-2">
             <PendingTag :show="p.pending" />
+            <InHospitalTag :show="!!p.in_hospital" />
             <span v-for="chip in chips" :key="chip" class="rounded-full bg-paper-deep px-2.5 py-1 text-[12.5px] text-ink-soft">{{ chip }}</span>
           </div>
         </template>
@@ -17,6 +18,22 @@
       </PageHeader>
 
       <PendingChanges :items="waitingHere" />
+
+      <!-- in hospital now -->
+      <div v-if="p.in_hospital" class="surface mb-4 flex flex-wrap items-center gap-4 border-info/20 p-5">
+        <span class="flex size-11 shrink-0 items-center justify-center rounded-full bg-info-soft text-info"><span class="lucide-bed-single size-5" /></span>
+        <div class="min-w-0 flex-1">
+          <div class="text-[15px] font-semibold text-ink">
+            {{ t('In hospital') }} · {{ [p.in_hospital.ward, p.in_hospital.bed].filter(Boolean).join(' · ') }}
+          </div>
+          <div class="mt-0.5 text-[13px] text-ink-mute">
+            {{ t('Since {0}', dateTime(p.in_hospital.admitted_datetime)) }} · {{ t('{0} day(s)', p.in_hospital.days) }}
+            <template v-if="p.in_hospital.expected_discharge"> · {{ t('Expected to leave {0}', date(p.in_hospital.expected_discharge)) }}</template>
+          </div>
+          <p v-if="p.in_hospital.note" class="mt-1.5 text-[13px] text-ink-soft">{{ p.in_hospital.note }}</p>
+        </div>
+        <Btn variant="primary" icon="lucide-door-open" :label="t('Discharge')" @click="discharging = true" />
+      </div>
 
       <!-- care that was asked and is not done yet -->
       <div v-if="p.treatments_requested.length" class="mb-4 space-y-2">
@@ -83,6 +100,27 @@
             </ul>
           </div>
 
+          <div v-else-if="tab === 'stays'" class="surface overflow-hidden">
+            <EmptyState v-if="!stays.length" icon="lucide-bed-single" :title="t('No hospital stay')"
+              :text="t('A doctor keeps a patient in hospital from a finished consultation.')" />
+            <ul v-else>
+              <li v-for="s in stays" :key="s.name" class="flex flex-wrap items-center gap-3.5 border-b border-line/70 px-5 py-3.5 last:border-0">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-full" :class="s.in_hospital ? 'bg-info-soft text-info' : 'bg-paper-deep text-ink-mute'">
+                  <span class="lucide-bed-single size-4" /></span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[14px] font-semibold text-ink">{{ dateTime(s.admitted_datetime) }} → {{ s.discharge_datetime ? dateTime(s.discharge_datetime) : t('still in hospital') }}</div>
+                  <div class="mt-0.5 text-[12.5px] text-ink-mute">{{ [s.ward, s.bed, s.practitioner_name].filter(Boolean).join(' · ') }}</div>
+                </div>
+                <div class="text-right">
+                  <div class="font-display text-[20px] leading-none tabular text-ink">{{ s.days }}</div>
+                  <div class="mt-0.5 text-[11px] text-ink-mute">{{ t('day(s)') }}</div>
+                </div>
+                <RouterLink v-if="s.consultation" :to="{ name: 'consultation', params: { name: s.consultation } }"
+                  class="text-[12.5px] font-medium text-ink-mute hover:text-ink">{{ t('Consultation') }} →</RouterLink>
+              </li>
+            </ul>
+          </div>
+
           <div v-else-if="tab === 'vitals'" class="surface overflow-x-auto">
             <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation.')" />
             <table v-else class="w-full text-left text-[13.5px]">
@@ -121,6 +159,7 @@
           </div>
         </aside>
       </div>
+      <DischargeDialog v-model:open="discharging" :stay="p.in_hospital" :pending="p.treatments_requested" />
     </template>
   </div>
 </template>
@@ -138,9 +177,11 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ProcedureCard from '@/components/ProcedureCard.vue'
 import ConsultationCard from '@/components/ConsultationCard.vue'
+import DischargeDialog from '@/components/DischargeDialog.vue'
+import InHospitalTag from '@/components/InHospitalTag.vue'
 import { get } from '@/api'
 import { t } from '@/i18n'
-import { date, num } from '@/format'
+import { date, dateTime, num } from '@/format'
 import { ageLabel, blood, dosageLabel, durationLabel, usedLine } from '@/care'
 import { ui, H, openPatient, openProcedure } from '@/ui'
 
@@ -157,7 +198,11 @@ const tabs = computed(() => [
   { value: 'treatments', label: 'Treatments', count: treatments.value.length },
   { value: 'prescriptions', label: 'Prescriptions', count: p.value.prescriptions.length },
   { value: 'vitals', label: 'Vital signs', count: p.value.vitals.length },
+  { value: 'stays', label: 'Hospital stays', count: stays.value.length },
 ])
+// a patient made on this device has no stays yet (they come from the server only)
+const stays = computed(() => p.value.stays || [])
+const discharging = ref(false)
 const lastVitals = computed(() => {
   const v = p.value.vitals[0]
   return [{ label: 'Temperature', value: v.temperature, unit: '°C' }, { label: 'Pulse', value: v.pulse, unit: '/min' }, { label: 'Blood pressure', value: v.bp, unit: 'mmHg' },
@@ -174,6 +219,12 @@ const timeline = computed(() => {
       sub: `${dosageLabel(r.dosage)} · ${durationLabel(r.period)} · ${num(r.quantity)}` })),
     ...x.vitals.map((v) => ({ key: `v${v.name}`, date: v.signs_date, icon: 'lucide-activity', tone: 'bg-warn-soft text-warn', title: t('Vital signs'), time: String(v.signs_time || '').slice(0, 5),
       sub: [v.temperature && `${v.temperature} °C`, v.pulse && `${v.pulse}/min`, v.bp && `${v.bp} mmHg`, v.weight && `${v.weight} kg`].filter(Boolean).join(' · ') })),
+    ...stays.value.filter((s) => s.admitted_datetime).flatMap((s) => [
+      { key: `a${s.name}`, date: s.admitted_datetime.slice(0, 10), time: s.admitted_datetime.slice(11, 16), icon: 'lucide-bed-single', tone: 'bg-info-soft text-info',
+        title: t('Admitted to hospital'), sub: [s.ward, s.bed, s.practitioner_name].filter(Boolean).join(' · ') },
+      ...(s.discharge_datetime ? [{ key: `d${s.name}`, date: s.discharge_datetime.slice(0, 10), time: s.discharge_datetime.slice(11, 16), icon: 'lucide-door-open',
+        tone: 'bg-paper-deep text-ink-soft', title: t('Left hospital'), sub: t('{0} day(s)', s.days) }] : []),
+    ]),
   ]
   return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`))
 })

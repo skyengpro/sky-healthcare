@@ -26,6 +26,13 @@ export function date(d, opts = { day: 'numeric', month: 'short', year: 'numeric'
 }
 
 export const shortDate = (d) => date(d, { day: 'numeric', month: 'short' })
+export const dateTime = (d) => date(d, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+/** The time now for a datetime-local input: "YYYY-MM-DDTHH:MM". */
+export function nowLocal() {
+  const d = new Date()
+  return `${today()}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 
 export function today() {
   const d = new Date()
