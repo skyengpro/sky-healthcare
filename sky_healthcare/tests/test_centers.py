@@ -288,6 +288,27 @@ class TestNetworkAdministration(IntegrationTestCase):
 		self.assertIsNotNone(history[1].to_datetime)
 		self.assertEqual(history[0].assigned_by, self.admin)
 
+	def test_a_person_cannot_change_their_own_center(self):
+		nurse = make_staff(center=self.first)
+		user = frappe.get_doc("User", nurse)
+		user.set(centers.FIELD, self.second)
+		frappe.set_user(nurse)
+		try:
+			with self.assertRaisesRegex(frappe.PermissionError, "network administrator"):
+				user.save()
+		finally:
+			frappe.set_user("Administrator")
+		# not through a plain save by a system manager either: the transfer log would miss it
+		user.reload()
+		user.set(centers.FIELD, self.second)
+		with self.assertRaises(frappe.PermissionError):
+			user.save(ignore_permissions=True)
+		self.assertEqual(centers.user_center(nurse), self.first)
+		# other changes to the user still save
+		user.reload()
+		user.first_name = "Renamed"
+		user.save(ignore_permissions=True)
+
 	def test_saving_without_a_move_adds_no_history(self):
 		nurse = make_staff(center=self.first)
 		run_as(self.admin, network.save_staff, email=nurse, full_name="Renamed", center=self.first)

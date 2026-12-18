@@ -136,6 +136,21 @@ def assign(user, center, by=None):
 	return True
 
 
+def guard_user_center(doc, method=None):
+	"""User validate: a person changes center only through `assign`, which keeps the transfer log.
+
+	Read-only fields are not enforced on save, so without this a user could move themselves to another center.
+	"""
+	if not doc.meta.has_field(FIELD):  # not installed yet
+		return
+	before = None if doc.is_new() else frappe.db.get_value("User", doc.name, FIELD)
+	if (doc.get(FIELD) or None) != before:
+		frappe.throw(
+			_("Only the network administrator can move a person to another health center."),
+			frappe.PermissionError,
+		)
+
+
 # ------------------------------------------------------------------ stamping (doc_events before_insert)
 
 PATIENT_DOCTYPES = (

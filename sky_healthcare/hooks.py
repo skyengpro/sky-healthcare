@@ -286,6 +286,7 @@ doc_events = {
 		"before_insert": ["sky_healthcare.centers.stamp", "sky_healthcare.api.number_request"],
 		"after_insert": "sky_healthcare.notify.request_created",
 	},
+	"User": {"validate": "sky_healthcare.centers.guard_user_center"},
 	"Stock Entry": {"before_insert": "sky_healthcare.centers.stamp"},
 	"Patient Encounter": {"before_insert": "sky_healthcare.centers.stamp"},
 	"Clinical Procedure": {"before_insert": "sky_healthcare.centers.stamp"},

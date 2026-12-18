@@ -110,6 +110,8 @@
                 <div class="min-w-0 flex-1">
                   <div class="text-[14px] font-semibold text-ink">{{ dateTime(s.admitted_datetime) }} → {{ s.discharge_datetime ? dateTime(s.discharge_datetime) : t('still in hospital') }}</div>
                   <div class="mt-0.5 text-[12.5px] text-ink-mute">{{ [s.ward, s.bed, s.practitioner_name].filter(Boolean).join(' · ') }}</div>
+                  <p v-if="s.note" class="mt-1 break-words text-[12.5px] text-ink-soft">{{ t('Instructions for the team') }}: {{ s.note }}</p>
+                  <p v-if="s.discharge_note" class="mt-1 break-words text-[12.5px] text-ink-soft">{{ t('Discharge note') }}: {{ s.discharge_note }}</p>
                 </div>
                 <div class="text-right">
                   <div class="font-display text-[20px] leading-none tabular text-ink">{{ s.days }}</div>
