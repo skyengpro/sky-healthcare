@@ -18,6 +18,7 @@ import frappe
 from frappe import _
 from frappe.utils import getdate, nowdate
 
+from sky_healthcare import centers
 from sky_healthcare.setup import install
 
 DOSAGE_FORMS = [
@@ -60,10 +61,13 @@ def setup(config: str | None = None):
 	# keep the base setup even if a later, optional step (users, medicines) fails
 	frappe.db.commit()  # nosemgrep
 
+	_centers(cfg.get("centers", []), report)
 	for user in cfg.get("users", []):
 		report["users"].append(_user(user))
-	medicines = _medicines(cfg.get("medicines", []), report)
-	_treatment_types(cfg.get("treatment_types", []), medicines, report)
+	# the catalogue is shared; the opening stock goes to the first center
+	with centers.acting_in(_first_center()):
+		medicines = _medicines(cfg.get("medicines", []), report)
+		_treatment_types(cfg.get("treatment_types", []), medicines, report)
 	frappe.db.commit()  # nosemgrep
 
 	_print(report)
@@ -171,15 +175,39 @@ def _check_inventory_account(report):
 		)
 
 
+def _first_center():
+	return frappe.db.get_value("Health Center", {}, "name", order_by="creation asc")
+
+
+def _centers(names, report):
+	"""Extra centers, each with its own medical store. The first center comes from the install."""
+	added = []
+	for n in names:
+		if not frappe.db.exists("Health Center", n):
+			frappe.get_doc(
+				{"doctype": "Health Center", "center_name": n, "company": install.default_company()}
+			).insert(ignore_permissions=True)
+			added.append(n)
+	if names:
+		report["steps"].append(
+			f"health centers ({len(added)} added, {len(names) - len(added)} already there)"
+		)
+
+
 def _user(u):
-	"""An app user (and their doctor profile), created like the Staff page does."""
-	from sky_healthcare.api import save_staff
+	"""An app user (and their doctor profile), created like the admin space does."""
+	from sky_healthcare.network import save_staff
 
 	email = u["email"].strip().lower()
-	role = {"admin": "Clinic Admin", "staff": "Clinic Staff"}.get(u.get("role", "staff"), u.get("role"))
 	new = not frappe.db.exists("User", email)
 	password = u.get("password") or (_password() if new else None)
-	save_staff(email=email, full_name=u["full_name"], role=role, password=password)
+	if u.get("role") == "network":
+		role = centers.NETWORK_ADMIN
+		_network_admin(email, u["full_name"], password)
+	else:
+		role = {"admin": "Clinic Admin", "staff": "Clinic Staff"}.get(u.get("role", "staff"), u.get("role"))
+		center = u.get("center") or _first_center()
+		save_staff(email=email, full_name=u["full_name"], roles=[role], center=center, password=password)
 	if u.get("language"):
 		frappe.db.set_value("User", email, "language", u["language"])
 	return {"email": email, "role": role, "password": password if new else "(unchanged)", "new": new}
@@ -239,6 +267,25 @@ def _treatment_types(rows, medicines, report):
 		save_procedure_template(template=t["name"], items=items, description=t.get("description"))
 		added += 1
 	report["steps"].append(f"treatment types ({added} added, {len(rows) - added} already there)")
+
+
+def _network_admin(email, full_name, password):
+	"""A network administrator: admin space only, no center."""
+	user = (
+		frappe.get_doc("User", email)
+		if frappe.db.exists("User", email)
+		else frappe.get_doc(
+			{"doctype": "User", "email": email, "send_welcome_email": 0, "user_type": "Website User"}
+		)
+	)
+	parts = full_name.strip().split(" ", 1)
+	user.first_name, user.last_name = parts[0], parts[1] if len(parts) > 1 else ""
+	if not any(r.role == centers.NETWORK_ADMIN for r in user.get("roles", [])):
+		user.append("roles", {"role": centers.NETWORK_ADMIN})
+	if password:
+		user.new_password = password
+	user.flags.ignore_permissions = True
+	user.save()
 
 
 # ------------------------------------------------------------------ helpers

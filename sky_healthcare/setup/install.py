@@ -1,7 +1,7 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-ROLES = ["Clinic Staff", "Clinic Admin"]
+ROLES = ["Clinic Staff", "Clinic Admin", "Health Network Admin"]
 DEFAULT_ADMIN = {"email": "clinic.admin@gmail.com", "password": "clinicadmin123"}
 # Site-wide. Re-applied at each migration; docs/default_install_configuration.md explains each one.
 STOCK_SETTINGS = {
@@ -41,7 +41,23 @@ REASONS = (
 	"\nUsed in a procedure"
 )
 
+
+def center_field(insert_after):
+	"""The center a record belongs to, stamped when the app writes it (sky_healthcare.centers)."""
+	return {
+		"fieldname": "custom_health_center",
+		"label": "Health Center",
+		"fieldtype": "Link",
+		"options": "Health Center",
+		"read_only": 1,
+		"search_index": 1,
+		"in_standard_filter": 1,
+		"insert_after": insert_after,
+	}
+
+
 CUSTOM_FIELDS = {
+	"User": [center_field("enabled")],
 	"Item": [
 		{
 			"fieldname": "custom_client_id",
@@ -98,6 +114,7 @@ CUSTOM_FIELDS = {
 			"search_index": 1,
 			"insert_after": "custom_recipient",
 		},
+		center_field("custom_client_id"),
 	],
 	"Material Request": [
 		{
@@ -152,6 +169,7 @@ CUSTOM_FIELDS = {
 			"in_standard_filter": 1,
 			"insert_after": "custom_decision_note",
 		},
+		center_field("custom_request_number"),
 	],
 }
 
@@ -169,7 +187,13 @@ HEALTH_FIELDS = {
 			"search_index": 1,
 			"insert_after": "mobile",
 		},
+		center_field("custom_client_id"),
 	],
+	"Vital Signs": [center_field("company")],
+	"Medication Request": [center_field("company")],
+	"Service Request": [center_field("company")],
+	"Inpatient Record": [center_field("company")],
+	"Healthcare Service Unit": [center_field("company")],
 	"Patient Encounter": [
 		{
 			"fieldname": "custom_client_id",
@@ -181,6 +205,7 @@ HEALTH_FIELDS = {
 			"search_index": 1,
 			"insert_after": "encounter_comment",
 		},
+		center_field("custom_client_id"),
 	],
 	"Clinical Procedure Template": [
 		{
@@ -247,6 +272,7 @@ HEALTH_FIELDS = {
 			"allow_on_submit": 1,
 			"insert_after": "custom_cancel_reason",
 		},
+		center_field("custom_cancelled_by"),
 	],
 }
 
@@ -279,6 +305,8 @@ def after_migrate():
 		configure_stock_accounts()
 	create_alerts()
 	setup_health()
+	if erpnext_ready():
+		ensure_default_center()
 
 
 def setup_health():
@@ -306,6 +334,26 @@ def setup_health():
 		configure_appointment_type()
 		sync_all_practitioners()
 	open_all_practitioner_records()
+	configure_inpatient()
+
+
+def configure_inpatient():
+	"""Bed type for admissions, and discharge allowed while treatments or bills are pending (billing is not in the app)."""
+	from sky_healthcare.wards import BED_TYPE
+
+	_insert_if_missing(
+		"Healthcare Service Unit Type",
+		BED_TYPE,
+		service_unit_type=BED_TYPE,
+		inpatient_occupancy=1,
+		allow_appointments=0,
+		is_billable=0,
+	)
+	for field in (
+		"allow_discharge_despite_unbilled_services",
+		"allow_discharge_despite_pending_healthcare_services",
+	):
+		frappe.db.set_single_value("Healthcare Settings", field, 1)
 
 
 def erpnext_ready():
@@ -494,9 +542,9 @@ def _free_child_number(company, parent):
 
 
 def create_warehouse(company=None):
-	"""Create the "Medical Store" warehouse for a company (default company if none given).
+	"""Create the "Medical Store" warehouse of the site's first center (default company if none given).
 
-	Run by hand for another company: bench --site <site> execute sky_healthcare.setup.install.create_warehouse --kwargs "{'company': 'X'}"
+	Each center added later gets its own store (see the Health Center DocType).
 	"""
 	company = company or default_company()
 	if not company:
@@ -517,50 +565,79 @@ def create_warehouse(company=None):
 		warehouse.insert(ignore_permissions=True)
 
 
-def _alert(subject, **fields):
-	# a Notification is named after its subject
-	if not frappe.db.exists("Notification", {"subject": subject}):
-		frappe.get_doc({"doctype": "Notification", "subject": subject, **fields}).insert(
-			ignore_permissions=True
-		)
+# Role-based Notifications reach every center, so sky_healthcare.notify sends these per center instead.
+OLD_ALERTS = [
+	"Expiring: {{ doc.item }} batch {{ doc.name }}",
+	"Low stock: reorder requested ({{ doc.name }})",
+	"Medical request waiting for approval: {{ doc.name }} ({{ doc.custom_urgency }})",
+	"Stock request waiting for approval: {{ doc.name }} ({{ doc.custom_urgency }})",
+]
 
 
 def create_alerts():
-	"""Bell notifications for expiring batches and new medical requests."""
-	_alert(
-		"Expiring: {{ doc.item }} batch {{ doc.name }}",
-		document_type="Batch",
-		event="Days Before",
-		date_changed="expiry_date",
-		days_in_advance=60,
-		channel="System Notification",
-		condition="doc.batch_qty > 0",
-		enabled=1,
-		message="Batch {{ doc.name }} of {{ doc.item }} expires on {{ doc.expiry_date }}. Qty left: {{ doc.batch_qty }}.",
-		recipients=[{"receiver_by_role": "Clinic Admin"}, {"receiver_by_role": "Clinic Staff"}],
+	"""Remove the site-wide Notifications the app used to install (see sky_healthcare.notify)."""
+	for subject in OLD_ALERTS:
+		frappe.db.delete("Notification", {"subject": subject})
+
+
+# Records stamped with their center. Stock Entry and Material Request are stamped by warehouse below.
+CENTER_DOCTYPES = [
+	"Patient",
+	"Patient Encounter",
+	"Clinical Procedure",
+	"Vital Signs",
+	"Inpatient Record",
+	"Medication Request",
+	"Service Request",
+]
+
+
+def ensure_default_center():
+	"""First center of a site: the company's Medical Store, its users, and every record made before centers.
+
+	Runs only while the site has no center, so later centers are never filled with older data.
+	"""
+	from sky_healthcare import centers
+
+	if frappe.db.count("Health Center") or not frappe.db.has_column("User", centers.FIELD):
+		return
+	company = default_company()
+	create_warehouse(company)
+	abbr = frappe.db.get_value("Company", company, "abbr")
+	warehouse = (
+		frappe.db.get_value(
+			"Warehouse", {"warehouse_name": "Medical Store", "company": company, "is_group": 0}, "name"
+		)
+		or f"Medical Store - {abbr}"
 	)
-	_alert(
-		"Low stock: reorder requested ({{ doc.name }})",
-		document_type="Material Request",
-		event="New",
-		channel="System Notification",
-		condition="doc.auto_created_via_reorder",
-		enabled=1,
-		message="Stock fell below the minimum level. Request {{ doc.name }} was created.",
-		recipients=[{"receiver_by_role": "Clinic Admin"}],
+	center = frappe.get_doc(
+		{"doctype": "Health Center", "center_name": company, "company": company, "warehouse": warehouse}
+	).insert(ignore_permissions=True)
+	for user in set(
+		frappe.get_all(
+			"Has Role",
+			filters={"role": ["in", ["Clinic Staff", "Clinic Admin"]], "parenttype": "User"},
+			pluck="parent",
+		)
+	):
+		if not centers.user_center(user):
+			centers.assign(user, center.name, by="Administrator")
+	for doctype in CENTER_DOCTYPES:
+		if frappe.db.table_exists(doctype) and frappe.db.has_column(doctype, centers.FIELD):
+			frappe.db.sql(
+				f"update `tab{doctype}` set {centers.FIELD} = %s where ifnull({centers.FIELD}, '') = ''",
+				center.name,
+			)
+	frappe.db.sql(
+		f"""update `tabStock Entry` se set se.{centers.FIELD} = %(c)s
+		where ifnull(se.{centers.FIELD}, '') = '' and exists (select 1 from `tabStock Entry Detail` d
+			where d.parent = se.name and (d.s_warehouse = %(wh)s or d.t_warehouse = %(wh)s))""",
+		{"c": center.name, "wh": warehouse},
 	)
-	# renamed from "Stock request ...": drop the old notification so a site does not get both
-	frappe.db.delete(
-		"Notification",
-		{"subject": "Stock request waiting for approval: {{ doc.name }} ({{ doc.custom_urgency }})"},
+	frappe.db.sql(
+		f"""update `tabMaterial Request` mr set mr.{centers.FIELD} = %(c)s
+		where ifnull(mr.{centers.FIELD}, '') = '' and exists (select 1 from `tabMaterial Request Item` d
+			where d.parent = mr.name and d.warehouse = %(wh)s)""",
+		{"c": center.name, "wh": warehouse},
 	)
-	_alert(
-		"Medical request waiting for approval: {{ doc.name }} ({{ doc.custom_urgency }})",
-		document_type="Material Request",
-		event="New",
-		channel="System Notification",
-		condition="not doc.auto_created_via_reorder",
-		enabled=1,
-		message="{{ doc.owner }} asked for stock. Urgency: {{ doc.custom_urgency }}. {{ doc.custom_reason or '' }}",
-		recipients=[{"receiver_by_role": "Clinic Admin"}],
-	)
+	return center.name

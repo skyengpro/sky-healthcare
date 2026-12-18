@@ -8,6 +8,7 @@ from frappe.tests import IntegrationTestCase
 
 from sky_healthcare import health
 from sky_healthcare.tests.utils import (
+	admin_in_center,
 	make_medicine,
 	make_patient,
 	make_staff,
@@ -53,6 +54,7 @@ class TestRecordSharing(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		admin_in_center(cls)
 		cls.clinician, cls.practitioner = make_clinician()
 		cls.colleague = make_staff()
 		cls.colleague_practitioner = practitioner_of(cls.colleague)

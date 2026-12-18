@@ -2,13 +2,14 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from sky_healthcare import api
-from sky_healthcare.tests.utils import make_medicine, make_staff, run_as
+from sky_healthcare.tests.utils import admin_in_center, make_medicine, make_staff, run_as
 
 
 class TestMedicalRequests(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		admin_in_center(cls)
 		cls.staff = make_staff()
 		cls.admin = make_staff("Clinic Admin")
 		cls.first, cls.second, cls.third = make_medicine(), make_medicine(), make_medicine()
@@ -90,6 +91,7 @@ class TestRequestNumbers(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		admin_in_center(cls)
 		cls.staff = make_staff()
 		cls.medicine = make_medicine()
 
@@ -160,6 +162,7 @@ class TestNeededByDate(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		admin_in_center(cls)
 		cls.staff = make_staff()
 		cls.medicine = make_medicine()
 

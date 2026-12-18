@@ -45,7 +45,7 @@
               <template v-if="!folded">
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-[13.5px] font-semibold text-ink">{{ session.user.full_name }}</div>
-                  <div class="truncate text-[12px] text-ink-mute">{{ session.isAdmin ? t('Clinic Administrator') : t('Clinic Staff') }}</div>
+                  <div class="truncate text-[12px] text-ink-mute">{{ session.center?.label || (session.isAdmin ? t('Clinic Administrator') : t('Clinic Staff')) }}</div>
                 </div>
                 <span class="lucide-chevrons-up-down size-4 text-ink-faint" />
               </template>
@@ -226,7 +226,6 @@ const sections = computed(() => [
     { to: '/patients', label: 'Patients', icon: 'lucide-users-round' },
     { to: '/procedures', label: 'Treatment types', icon: 'lucide-list-checks' },
   ] }] : []),
-  ...(session.isAdmin ? [{ label: 'Team', items: [{ to: '/staff', label: 'Staff', icon: 'lucide-id-card' }] }] : []),
 ])
 
 // phone tab bar. With Frappe Health the big middle button registers a patient (the most frequent task at the

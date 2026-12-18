@@ -6,6 +6,7 @@ from frappe.tests import IntegrationTestCase
 
 from sky_healthcare import api, health
 from sky_healthcare.tests.utils import (
+	admin_in_center,
 	make_medicine,
 	make_patient,
 	make_staff,
@@ -23,6 +24,7 @@ class TestAudit(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		admin_in_center(cls)
 		cls.staff = make_staff()
 		cls.other = make_staff()
 		cls.medicine = make_medicine()

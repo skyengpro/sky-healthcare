@@ -8,6 +8,11 @@ import { setLanguage, t } from './i18n'
 export const session = reactive({
   ready: false,
   user: null,
+  // "clinic" (a center's work), "network" (the admin space) or "blocked" (no open center)
+  space: 'clinic',
+  center: null,
+  blocked: '',
+  roles: [],
   isAdmin: false,
   company: null,
   currency: 'XAF',
@@ -67,7 +72,11 @@ export async function loadSession() {
     if (boot?.user) {
       Object.assign(session, {
         user: boot.user,
-        isAdmin: boot.is_admin,
+        space: boot.space || 'clinic',
+        center: boot.center || null,
+        blocked: boot.message || '',
+        roles: boot.roles || [],
+        isAdmin: !!boot.is_admin,
         company: boot.company,
         currency: boot.currency || 'XAF',
         siteName: boot.site_name,
@@ -78,10 +87,13 @@ export async function loadSession() {
       net.csrf = boot.csrf_token
       net.user = boot.user.email || boot.user.name
       net.authNeeded = false
-      await loadOutbox()
       if (!localStorage.getItem('sky_healthcare.lang') && boot.user.language) setLanguage(boot.user.language)
-      flush()
-      prefetch(session)
+      // the offline copy and the outbox are for a center's work only
+      if (session.space === 'clinic') {
+        await loadOutbox()
+        flush()
+        prefetch(session)
+      }
     } else {
       session.user = null
     }

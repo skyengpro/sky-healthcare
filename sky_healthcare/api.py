@@ -19,6 +19,7 @@ from frappe.utils import add_days, cint, flt, getdate, nowdate
 STAFF_ROLES = ("Clinic Staff", "Clinic Admin", "System Manager")
 ADMIN_ROLES = ("Clinic Admin", "System Manager")
 APP_ROLES = ("Clinic Staff", "Clinic Admin")
+NETWORK_ROLES = ("Health Network Admin", "System Manager")
 EXPIRY_WARNING_DAYS = 90
 # Why stock may leave without a patient. Medicine for a patient leaves through a procedure ("Used in a procedure").
 # Older entries keep their earlier reasons ("Dispensed to a patient", "Transfer to ...") in the history.
@@ -40,8 +41,10 @@ def _roles():
 
 
 def _require_staff():
+	"""An app user working in a center. Network administrators manage centers but never see their data."""
 	if frappe.session.user == "Guest" or not (_roles() & set(STAFF_ROLES)):
 		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
+	centers.current()
 
 
 def _require_admin():
@@ -55,20 +58,11 @@ def _is_admin():
 
 
 def _company():
-	return (
-		frappe.defaults.get_user_default("company")
-		or frappe.defaults.get_global_default("company")
-		or frappe.db.get_value("Company", {}, "name")
-	)
+	return centers.current().company
 
 
 def _warehouse():
-	wh = frappe.db.get_value(
-		"Warehouse", {"warehouse_name": "Medical Store", "is_group": 0, "company": _company()}, "name"
-	)
-	if not wh:
-		frappe.throw(_("The Medical Store is not set up. Ask your administrator to finish the installation."))
-	return wh
+	return centers.current().warehouse
 
 
 def _medicine_groups():
@@ -120,13 +114,21 @@ def _check_expected_user():
 		frappe.throw(_("Your session ended. Please sign in again."), SessionChanged)
 
 
-def _writes(admin=False):
+def _require_network_admin():
+	if frappe.session.user == "Guest" or not (_roles() & set(NETWORK_ROLES)):
+		frappe.throw(_("Only a network administrator can do this."), frappe.PermissionError)
+
+
+def _writes(admin=False, network=False):
 	"""Check the caller's app role, then run the write with full rights (see `_as_system`)."""
 
 	def decorator(fn):
 		@wraps(fn)
 		def wrapper(*args, **kwargs):
-			_require_admin() if admin else _require_staff()
+			if network:
+				_require_network_admin()
+			else:
+				_require_admin() if admin else _require_staff()
 			if frappe.flags.sky_healthcare_elevated:
 				return fn(*args, **kwargs)
 			_check_expected_user()
@@ -171,7 +173,10 @@ def record_real_user(doc, method=None):
 def _existing(doctype, client_id):
 	# a site that was not migrated yet has no client id column: skip the check instead of failing
 	if client_id and frappe.db.has_column(doctype, "custom_client_id"):
-		return frappe.db.get_value(doctype, {"custom_client_id": client_id}, "name")
+		filters = {"custom_client_id": client_id}
+		if frappe.db.has_column(doctype, centers.FIELD):
+			filters[centers.FIELD] = centers.name()
+		return frappe.db.get_value(doctype, filters, "name")
 
 
 # ------------------------------------------------------------------ boot
@@ -184,10 +189,9 @@ def boot():
 	"""Everything the app needs at start. Also returns a fresh CSRF token, so a cached page can still post."""
 	if frappe.session.user == "Guest":
 		return {"user": None}
-	_require_staff()
+	roles = _roles()
 	user = frappe.get_cached_doc("User", frappe.session.user)
-	company = _company()
-	return {
+	base = {
 		"user": {
 			"name": user.name,
 			"full_name": user.full_name or user.name,
@@ -195,13 +199,37 @@ def boot():
 			"image": user.user_image,
 			"language": user.language,
 		},
-		"is_admin": _is_admin(),
 		"csrf_token": frappe.sessions.get_csrf_token(),
+	}
+	# a network administrator gets the admin space only, never a center's data
+	if not (roles & set(APP_ROLES)) and roles & set(NETWORK_ROLES):
+		from sky_healthcare.network import ASSIGNABLE_ROLES
+
+		return {
+			**base,
+			"space": "network",
+			"roles": list(ASSIGNABLE_ROLES),
+			"site_name": _site_name(frappe.defaults.get_global_default("company")),
+		}
+	if not (roles & set(STAFF_ROLES)):
+		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
+	try:
+		center = centers.current()
+	except centers.NoCenter as e:
+		frappe.clear_last_message()
+		return {**base, "space": "blocked", "message": str(e)}
+	company = center.company
+	return {
+		**base,
+		"space": "clinic",
+		"center": {
+			"name": center.name,
+			"label": frappe.db.get_value("Health Center", center.name, "center_name"),
+		},
+		"is_admin": _is_admin(),
 		"company": company,
 		"currency": frappe.db.get_value("Company", company, "default_currency") if company else None,
-		"site_name": frappe.db.get_single_value("System Settings", "app_name")
-		if frappe.db.get_single_value("System Settings", "app_name") not in (None, "", "Frappe", "ERPNext")
-		else company,
+		"site_name": _site_name(company),
 		"options": {
 			"categories": [g for g in _medicine_groups() if g != "Medicine"],
 			"forms": [
@@ -242,6 +270,11 @@ def boot():
 	}
 
 
+def _site_name(company):
+	app_name = frappe.db.get_single_value("System Settings", "app_name")
+	return app_name if app_name not in (None, "", "Frappe", "ERPNext") else company
+
+
 # ------------------------------------------------------------------ medicines
 
 
@@ -256,18 +289,13 @@ def _medicine_rows(search=None, category=None, name=None):
 		"search": f"%{search}%" if search else None,
 		"category": category or None,
 	}
-	return frappe.db.sql(
+	rows = frappe.db.sql(
 		"""
 		select i.name as code, i.item_name as name, i.item_group as category, i.custom_dosage_form as form,
 			i.custom_strength as strength, i.custom_location as location, i.stock_uom as unit, i.description,
 			coalesce((select sum(b.actual_qty) from `tabBin` b where b.item_code = i.name and b.warehouse = %(wh)s), 0) as stock,
-			coalesce((select max(r.warehouse_reorder_level) from `tabItem Reorder` r where r.parent = i.name), 0) as minimum,
-			(select min(bt.expiry_date) from `tabBatch` bt where bt.item = i.name and bt.batch_qty > 0 and bt.disabled = 0
-				and bt.expiry_date >= %(today)s) as nearest_expiry,
-			coalesce((select sum(bt.batch_qty) from `tabBatch` bt where bt.item = i.name and bt.batch_qty > 0 and bt.disabled = 0
-				and bt.expiry_date < %(today)s), 0) as expired_qty,
-			coalesce((select sum(bt.batch_qty) from `tabBatch` bt where bt.item = i.name and bt.batch_qty > 0 and bt.disabled = 0
-				and bt.expiry_date >= %(today)s and bt.expiry_date <= %(soon)s), 0) as expiring_qty
+			coalesce((select max(r.warehouse_reorder_level) from `tabItem Reorder` r
+				where r.parent = i.name and r.parenttype = 'Item' and r.warehouse = %(wh)s), 0) as minimum
 		from `tabItem` i
 		where i.disabled = 0 and i.is_stock_item = 1 and i.item_group in %(groups)s
 			and (%(name)s is null or i.name = %(name)s)
@@ -278,6 +306,34 @@ def _medicine_rows(search=None, category=None, name=None):
 		values,
 		as_dict=True,
 	)
+	# expiry figures come from this center's batches only
+	today, soon = getdate(values["today"]), getdate(values["soon"])
+	by_item = {}
+	for b in _batches(name):
+		by_item.setdefault(b.item, []).append(b)
+	for r in rows:
+		batches = [b for b in by_item.get(r.code, []) if b.expiry_date]
+		valid = [b for b in batches if getdate(b.expiry_date) >= today]
+		r.nearest_expiry = min((b.expiry_date for b in valid), default=None)
+		r.expired_qty = sum(flt(b.qty) for b in batches if getdate(b.expiry_date) < today)
+		r.expiring_qty = sum(flt(b.qty) for b in valid if getdate(b.expiry_date) <= soon)
+	return rows
+
+
+def _batches(medicine=None):
+	"""Batches with stock in this center's store, earliest expiry first."""
+	stock = centers.batch_stock(_warehouse(), medicine)
+	if not stock:
+		return []
+	rows = frappe.get_all(
+		"Batch",
+		filters={"name": ["in", list(stock)], "disabled": 0},
+		fields=["name", "item", "expiry_date"],
+		order_by="expiry_date asc",
+	)
+	for r in rows:
+		r.qty = stock[r.name]
+	return rows
 
 
 def _with_status(row):
@@ -328,12 +384,7 @@ def medicine(code: str):
 	if not rows:
 		frappe.throw(_("Medicine not found"), frappe.DoesNotExistError)
 	med = _with_status(rows[0])
-	med.batches = frappe.get_all(
-		"Batch",
-		filters={"item": code, "batch_qty": [">", 0], "disabled": 0},
-		fields=["name as batch", "expiry_date", "batch_qty as qty"],
-		order_by="expiry_date asc",
-	)
+	med.batches = [frappe._dict(batch=b.name, expiry_date=b.expiry_date, qty=b.qty) for b in _batches(code)]
 	for b in med.batches:
 		b.expired = bool(b.expiry_date and getdate(b.expiry_date) < getdate())
 		b.days_left = (getdate(b.expiry_date) - getdate()).days if b.expiry_date else None
@@ -450,7 +501,9 @@ def save_medicine(
 				"custom_location": location,
 			}
 		)
-		item.set("reorder_levels", reorder if flt(minimum) else [])
+		# the catalogue is shared: only this center's minimum level changes
+		others = [r for r in item.reorder_levels if r.warehouse != wh]
+		item.set("reorder_levels", others + (reorder if flt(minimum) else []))
 		item.flags.ignore_permissions = True
 		item.save()
 		health.sync_medication(item.name)
@@ -508,6 +561,11 @@ def delete_medicine(code: str):
 			_(
 				"{0} still has {1} {2} in stock. Give it out or record it as expired first, then delete it."
 			).format(rows[0].name, frappe.format(stock), rows[0].unit)
+		)
+	# the catalogue is shared by every center, so stock elsewhere also keeps it
+	if flt(frappe.db.sql("select sum(actual_qty) from `tabBin` where item_code = %s", code)[0][0]) > 0:
+		frappe.throw(
+			_("{0} is still in stock in another health center, so it cannot be deleted.").format(rows[0].name)
 		)
 	used = (
 		frappe.db.exists("Stock Ledger Entry", {"item_code": code})
@@ -617,14 +675,9 @@ def add_stock(
 def _allocate(medicine, qty, expired):
 	"""Pick batches for a stock out. Earliest expiry first; expired batches only when throwing expired stock away."""
 	today = getdate()
-	batches = frappe.get_all(
-		"Batch",
-		filters={"item": medicine, "batch_qty": [">", 0], "disabled": 0},
-		fields=["name", "expiry_date", "batch_qty"],
-		order_by="expiry_date asc",
-	)
+	batches = _batches(medicine)
 	usable = [b for b in batches if bool(b.expiry_date and getdate(b.expiry_date) < today) == expired]
-	available = sum(flt(b.batch_qty) for b in usable)
+	available = sum(flt(b.qty) for b in usable)
 	if qty > available + 1e-9:
 		if expired:
 			frappe.throw(
@@ -637,7 +690,7 @@ def _allocate(medicine, qty, expired):
 		)
 	plan, left = [], qty
 	for b in usable:
-		take = min(left, flt(b.batch_qty))
+		take = min(left, flt(b.qty))
 		if take > 0:
 			plan.append((b.name, take))
 			left -= take
@@ -813,6 +866,7 @@ def _can_edit_request(owner):
 
 
 def _update_request(name, lines, urgency, reason, needed_by=None):
+	centers.check("Material Request", name, "Request")
 	mr = frappe.get_doc("Material Request", name)
 	if not _can_edit_request(mr.owner):
 		frappe.throw(
@@ -886,10 +940,10 @@ def requests(status: str | None = None, limit: int | str = 100):
 			mr.custom_urgency as urgency, mr.custom_reason as reason, mr.custom_rejected, mr.custom_decision_note as note,
 			mr.auto_created_via_reorder as automatic, mr.owner
 		from `tabMaterial Request` mr
-		where mr.material_request_type = 'Purchase'
+		where mr.material_request_type = 'Purchase' and mr.custom_health_center = %(center)s
 		order by mr.creation desc limit %(limit)s
 		""",
-		{"limit": cint(limit)},
+		{"limit": cint(limit), "center": centers.name()},
 		as_dict=True,
 	)
 	lines = _request_items([r.name for r in rows])
@@ -912,6 +966,7 @@ def requests(status: str | None = None, limit: int | str = 100):
 def decide_request(name: str, action: str, note: str | None = None):
 	"""Approve or reject a pending request (administrators only)."""
 	_require_admin()
+	centers.check("Material Request", name, "Request")
 	mr = frappe.get_doc("Material Request", name)
 	if mr.docstatus != 0 or mr.custom_rejected:
 		frappe.throw(_("This request has already been handled."))
@@ -1003,23 +1058,36 @@ def movements(
 
 @frappe.whitelist()
 def expiring(days: int | str = EXPIRY_WARNING_DAYS):
-	"""Batches with stock that expire within `days` days, and those already expired."""
+	"""Batches with stock in this center that expire within `days` days, and those already expired."""
 	_require_staff()
-	rows = frappe.db.sql(
-		"""
-		select b.name as batch, b.item as medicine, i.item_name as medicine_name, b.expiry_date, b.batch_qty as qty,
-			i.stock_uom as unit, i.custom_location as location
-		from `tabBatch` b join `tabItem` i on i.name = b.item
-		where b.batch_qty > 0 and b.disabled = 0 and b.expiry_date is not null and b.expiry_date <= %(until)s
-			and i.item_group in %(groups)s
-		order by b.expiry_date asc
-		""",
-		{"until": add_days(nowdate(), cint(days)), "groups": _medicine_groups() or [""]},
-		as_dict=True,
-	)
-	for r in rows:
-		r.days_left = (getdate(r.expiry_date) - getdate()).days
-		r.expired = r.days_left < 0
+	until = getdate(add_days(nowdate(), cint(days)))
+	groups = set(_medicine_groups())
+	items = {}
+	rows = []
+	for b in _batches():
+		if not b.expiry_date or getdate(b.expiry_date) > until:
+			continue
+		if b.item not in items:
+			items[b.item] = frappe.db.get_value(
+				"Item", b.item, ["item_name", "stock_uom", "custom_location", "item_group"], as_dict=True
+			)
+		item = items[b.item]
+		if not item or item.item_group not in groups:
+			continue
+		days_left = (getdate(b.expiry_date) - getdate()).days
+		rows.append(
+			frappe._dict(
+				batch=b.name,
+				medicine=b.item,
+				medicine_name=item.item_name,
+				expiry_date=b.expiry_date,
+				qty=b.qty,
+				unit=item.stock_uom,
+				location=item.custom_location,
+				days_left=days_left,
+				expired=days_left < 0,
+			)
+		)
 	return rows
 
 
@@ -1075,19 +1143,13 @@ def dashboard():
 
 
 def _expiry_buckets():
-	"""Units on the shelf by time left before expiry."""
+	"""Units on this center's shelf by time left before expiry."""
 	today = getdate()
 	buckets = {"expired": 0, "30": 0, "90": 0, "180": 0, "365": 0, "later": 0}
-	for b in frappe.get_all(
-		"Batch",
-		filters={
-			"batch_qty": [">", 0],
-			"disabled": 0,
-			"expiry_date": ["is", "set"],
-			"item": ["in", _medicine_items()],
-		},
-		fields=["expiry_date", "batch_qty"],
-	):
+	medicines = set(_medicine_items())
+	for b in _batches():
+		if not b.expiry_date or b.item not in medicines:
+			continue
 		days = (getdate(b.expiry_date) - today).days
 		key = (
 			"expired"
@@ -1102,7 +1164,7 @@ def _expiry_buckets():
 			if days <= 365
 			else "later"
 		)
-		buckets[key] += flt(b.batch_qty)
+		buckets[key] += flt(b.qty)
 	return buckets
 
 
@@ -1163,74 +1225,5 @@ def mark_notifications_read():
 	return {"ok": True}
 
 
-# ------------------------------------------------------------------ staff
-
-
-@frappe.whitelist()
-def staff():
-	_require_admin()
-	users = frappe.db.sql(
-		"""select distinct u.name, u.full_name, u.email, u.enabled, u.last_login, hr.role
-		from `tabUser` u join `tabHas Role` hr on hr.parent = u.name and hr.parenttype = 'User'
-		where hr.role in %(roles)s order by u.full_name""",
-		{"roles": APP_ROLES},
-		as_dict=True,
-	)
-	out = {}
-	for u in users:
-		row = out.setdefault(u.name, {**u, "role": "Clinic Staff"})
-		if u.role == "Clinic Admin":
-			row["role"] = "Clinic Admin"
-	return list(out.values())
-
-
-@frappe.whitelist(methods=["POST"])
-@_writes(admin=True)
-def save_staff(
-	email: str,
-	full_name: str,
-	role: str = "Clinic Staff",
-	password: str | None = None,
-	enabled: int | bool | str = 1,
-):
-	"""Create or update an app user. Administrators can only give the two app roles."""
-	_require_admin()
-	if role not in APP_ROLES:
-		frappe.throw(_("Invalid role"))
-	email = (email or "").strip().lower()
-	if frappe.db.exists("User", email):
-		user = frappe.get_doc("User", email)
-		other_roles = [r.role for r in user.roles if r.role not in APP_ROLES]
-		if other_roles and "System Manager" not in _roles():
-			frappe.throw(
-				_("This user has other access in the system and can only be changed by the system manager.")
-			)
-		if (
-			email == _owner()
-			and (role != "Clinic Admin" or not cint(enabled))
-			and "System Manager" not in _roles()
-		):
-			frappe.throw(_("You cannot remove your own administrator access."))
-	else:
-		user = frappe.get_doc(
-			{"doctype": "User", "email": email, "send_welcome_email": 0, "user_type": "Website User"}
-		)
-	parts = (full_name or "").strip().split(" ", 1)
-	user.first_name = parts[0] or email
-	user.last_name = parts[1] if len(parts) > 1 else ""
-	user.enabled = cint(enabled)
-	keep = [r.role for r in user.get("roles", []) if r.role not in APP_ROLES]
-	user.set("roles", [])
-	for r in [*keep, role]:
-		user.append("roles", {"role": r})
-	if password:
-		user.new_password = password
-	user.flags.ignore_permissions = True
-	user.flags.ignore_password_policy = False
-	user.save()
-	health.sync_practitioner(user.name)  # every app user is also a doctor profile in Frappe Health
-	return {"name": user.name}
-
-
 # imported last: health.py uses the helpers above
-from sky_healthcare import health
+from sky_healthcare import centers, health

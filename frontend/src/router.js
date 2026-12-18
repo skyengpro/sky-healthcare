@@ -14,10 +14,12 @@ const routes = [
   { path: '/procedures', name: 'procedures', component: () => import('./pages/Procedures.vue'), meta: { health: true } },
   { path: '/requests', name: 'requests', component: () => import('./pages/Requests.vue') },
   { path: '/reports', name: 'reports', component: () => import('./pages/Reports.vue') },
-  { path: '/staff', name: 'staff', component: () => import('./pages/Staff.vue'), meta: { admin: true } },
+  { path: '/admin', name: 'admin', component: () => import('./pages/admin/Centers.vue'), meta: { network: true } },
+  { path: '/admin/centers/:name', name: 'admin-center', component: () => import('./pages/admin/Center.vue'), props: true, meta: { network: true } },
+  { path: '/admin/staff', name: 'admin-staff', component: () => import('./pages/admin/Staff.vue'), meta: { network: true } },
   { path: '/account', name: 'account', component: () => import('./pages/Account.vue') },
   { path: '/notifications', name: 'notifications', component: () => import('./pages/Notifications.vue') },
-  { path: '/:pathMatch(.*)*', redirect: '/' },
+  { path: '/:pathMatch(.*)*', redirect: () => (session.space === 'network' ? '/admin' : '/') },
 ]
 
 const router = createRouter({
@@ -26,11 +28,14 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
+export const home = () => ({ name: session.space === 'network' ? 'admin' : 'dashboard' })
+
 router.beforeEach(async (to) => {
   if (!session.ready) await loadSession()
-  if (to.meta.public) return session.user ? { name: 'dashboard' } : true
+  if (to.meta.public) return session.user ? home() : true
   if (!session.user) return { name: 'login' }
-  if (to.meta.admin && !session.isAdmin) return { name: 'dashboard' }
+  // the admin space and a center's pages never mix
+  if (!!to.meta.network !== (session.space === 'network')) return home()
   if (to.meta.health && !session.health) return { name: 'dashboard' }
   return true
 })

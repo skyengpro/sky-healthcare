@@ -282,7 +282,17 @@ app_include_js = "/assets/sky_healthcare/js/clinical_defaults.js"
 doc_events = {
 	"*": {"on_change": "sky_healthcare.api.record_real_user"},
 	"Healthcare Practitioner": {"on_update": "sky_healthcare.health.open_practitioner_records"},
-	"Material Request": {"before_insert": "sky_healthcare.api.number_request"},
+	"Material Request": {
+		"before_insert": ["sky_healthcare.centers.stamp", "sky_healthcare.api.number_request"],
+		"after_insert": "sky_healthcare.notify.request_created",
+	},
+	"Stock Entry": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Patient Encounter": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Clinical Procedure": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Vital Signs": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Inpatient Record": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Medication Request": {"before_insert": "sky_healthcare.centers.stamp"},
+	"Service Request": {"before_insert": "sky_healthcare.centers.stamp"},
 }
 
 # Healthcare Management PWA, served at /sky-healthcare
@@ -299,3 +309,6 @@ add_to_apps_screen = [
 		"route": "/sky-healthcare",
 	}
 ]
+
+# each center hears about its own expiring batches (sky_healthcare.notify)
+scheduler_events = {"daily": ["sky_healthcare.notify.expiring_batches"]}

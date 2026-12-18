@@ -13,9 +13,12 @@
 		"email": "it@example.cm",
 		"full_name": "IT Administrator"
 	},
+	"centers": ["Centre de Santé Annexe"],
 	"users": [
+		{ "email": "network@example.cm", "full_name": "Network Administrator", "role": "network", "language": "fr" },
 		{ "email": "manager@example.cm", "full_name": "Clinic Manager", "role": "admin", "language": "fr" },
-		{ "email": "nurse@example.cm", "full_name": "Head Nurse", "role": "staff", "language": "fr" }
+		{ "email": "nurse@example.cm", "full_name": "Head Nurse", "role": "staff", "language": "fr" },
+		{ "email": "nurse2@example.cm", "full_name": "Annex Nurse", "role": "staff", "center": "Centre de Santé Annexe" }
 	],
 	"medicines": [
 		{

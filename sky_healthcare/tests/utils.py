@@ -1,7 +1,9 @@
+from contextlib import ExitStack
+
 import frappe
 from frappe.utils import add_days, nowdate
 
-from sky_healthcare import api, health
+from sky_healthcare import api, centers, health, network
 from sky_healthcare.setup import install, site
 
 
@@ -22,9 +24,24 @@ def unique(prefix):
 	return f"{prefix} {frappe.generate_hash(length=8)}"
 
 
-def make_staff(role="Clinic Staff"):
+def default_center():
+	return frappe.db.get_value("Health Center", {}, "name", order_by="creation asc")
+
+
+def make_center():
+	return network.save_health_center(center_name=unique("ZZ Center"))["name"]
+
+
+def admin_in_center(test_class, center=None):
+	"""Let Administrator call the app API in `center` (the first one by default) for a whole test class."""
+	stack = ExitStack()
+	stack.enter_context(centers.acting_in(center or default_center()))
+	test_class.addClassCleanup(stack.close)
+
+
+def make_staff(role="Clinic Staff", center=None):
 	email = f"{frappe.generate_hash(length=10)}@example.com"
-	api.save_staff(email=email, full_name="Test Staff", role=role)
+	network.save_staff(email=email, full_name="Test Staff", roles=[role], center=center or default_center())
 	return email
 
 

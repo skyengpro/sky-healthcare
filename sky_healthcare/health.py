@@ -19,6 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
+from sky_healthcare import centers
 from sky_healthcare.api import (
 	_allocate,
 	_company,
@@ -212,12 +213,12 @@ def patients(search: str | None = None):
 			(select count(*) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as procedures,
 			(select max(cp.start_date) from `tabClinical Procedure` cp where cp.patient = p.name and cp.docstatus = 1) as last_visit
 		from `tabPatient` p
-		where p.status = 'Active'
+		where p.status = 'Active' and p.custom_health_center = %(center)s
 			and (%(s)s is null or p.patient_name like %(s)s or p.mobile like %(s)s or p.name like %(s)s)
 		order by p.creation desc
 		limit 500
 		""",
-		{"s": f"%{search}%" if search else None},
+		{"s": f"%{search}%" if search else None, "center": centers.name()},
 		as_dict=True,
 	)
 	return [_patient_row(r) for r in rows]
@@ -227,8 +228,7 @@ def patients(search: str | None = None):
 def patient(name: str):
 	_require_staff()
 	_require_health()
-	if not frappe.db.exists("Patient", name):
-		frappe.throw(_("Patient not found"), frappe.DoesNotExistError)
+	centers.check("Patient", name)
 	p = frappe.db.get_value(
 		"Patient",
 		name,
@@ -295,11 +295,14 @@ def save_patient(
 		"medical_history": medical_history or "",
 	}
 	if name:
+		centers.check("Patient", name)
 		doc = frappe.get_doc("Patient", name)
 		doc.update(fields)
 		doc.save(ignore_permissions=True)
 	else:
-		doc = frappe.get_doc({"doctype": "Patient", "custom_client_id": client_id, **fields})
+		doc = frappe.get_doc(
+			{"doctype": "Patient", "custom_client_id": client_id, centers.FIELD: centers.name(), **fields}
+		)
 		doc.insert(ignore_permissions=True)
 	return {"name": doc.name, "patient_name": doc.patient_name}
 
@@ -358,8 +361,11 @@ def procedure_templates(include_disabled: int | bool | str = 0):
 		order_by="template asc",
 	)
 	counts = dict(
-		frappe.db.sql("""select procedure_template, count(*) from `tabClinical Procedure`
-		where docstatus = 1 group by procedure_template""")
+		frappe.db.sql(
+			"""select procedure_template, count(*) from `tabClinical Procedure`
+			where docstatus = 1 and custom_health_center = %s group by procedure_template""",
+			centers.name(),
+		)
 	)
 	for r in rows:
 		r.items = _item_rows(r.name, "Clinical Procedure Template")
@@ -370,7 +376,10 @@ def procedure_templates(include_disabled: int | bool | str = 0):
 def _by_client_id(doctype, client_id):
 	"""A record this device already sent (a write is sent again when the answer was lost)."""
 	if client_id and frappe.db.has_column(doctype, "custom_client_id"):
-		return frappe.db.get_value(doctype, {"custom_client_id": client_id}, "name")
+		filters = {"custom_client_id": client_id}
+		if frappe.db.has_column(doctype, centers.FIELD):
+			filters[centers.FIELD] = centers.name()
+		return frappe.db.get_value(doctype, filters, "name")
 
 
 @frappe.whitelist(methods=["POST"])
@@ -483,7 +492,7 @@ def procedures(patient: str | None = None, status: str | None = None, limit: int
 	"""Recorded procedures, newest first (cancelled ones included). status: planned | done | cancelled."""
 	_require_staff()
 	_require_health()
-	filters = {"docstatus": ["in", [1, 2]]}
+	filters = {"docstatus": ["in", [1, 2]], centers.FIELD: centers.name()}
 	if patient:
 		filters["patient"] = patient
 	if status == "done":
@@ -561,12 +570,9 @@ def record_procedure(
 ):
 	"""Record a procedure for a patient. With `complete`, its medicines leave the store right away."""
 	_require_health()
-	if client_id and (
-		done := frappe.db.get_value("Clinical Procedure", {"custom_client_id": client_id}, "name")
-	):
+	if done := _by_client_id("Clinical Procedure", client_id):
 		return {"name": done, "duplicate": True}
-	if not frappe.db.exists("Patient", patient):
-		frappe.throw(_("Please choose a patient"))
+	centers.check("Patient", patient)
 	if not frappe.db.exists("Clinical Procedure Template", template):
 		frappe.throw(_("Please choose a treatment"))
 	rows = (
@@ -634,6 +640,7 @@ def complete_procedure(name: str, date: str | None = None):
 	`date` is the day it was done when the change was made without a connection (never later than today).
 	"""
 	_require_health()
+	centers.check("Clinical Procedure", name, "Treatment")
 	cp = frappe.get_doc("Clinical Procedure", name)
 	if cp.docstatus == 1 and cp.status == "Completed":
 		return {"name": cp.name, "stock_entry": None}  # already done (the first answer was lost)
@@ -656,6 +663,7 @@ def cancel_procedure(name: str, reason: str | None = None):
 	marked as cancelled, and the procedure stays in the patient's file as cancelled.
 	"""
 	_require_health()
+	centers.check("Clinical Procedure", name, "Treatment")
 	cp = frappe.get_doc("Clinical Procedure", name)
 	if cp.docstatus == 2:
 		return {"name": cp.name, "stock_returned": False}  # already cancelled
@@ -724,6 +732,15 @@ def sync_all_practitioners():
 			frappe.log_error(f"Healthcare Management: could not create a practitioner for {user}")
 
 
+def _check_practitioner(practitioner):
+	"""An active doctor of this center."""
+	user = frappe.db.get_value(
+		"Healthcare Practitioner", {"name": practitioner, "status": "Active"}, "user_id"
+	)
+	if not user or centers.user_center(user) != centers.name():
+		frappe.throw(_("Please choose the doctor for this consultation"))
+
+
 def _my_practitioner():
 	return frappe.db.get_value("Healthcare Practitioner", {"user_id": _owner(), "status": "Active"}, "name")
 
@@ -789,11 +806,12 @@ def practitioners():
 	"""Doctors who can be chosen for an appointment or a consultation."""
 	_require_staff()
 	_require_health()
-	rows = frappe.get_all(
-		"Healthcare Practitioner",
-		filters={"status": "Active"},
-		fields=["name", "practitioner_name", "user_id"],
-		order_by="practitioner_name asc",
+	rows = frappe.db.sql(
+		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
+		join `tabUser` u on u.name = hp.user_id
+		where hp.status = 'Active' and u.{centers.FIELD} = %s order by hp.practitioner_name asc""",
+		centers.name(),
+		as_dict=True,
 	)
 	me = frappe.session.user
 	for r in rows:
@@ -821,8 +839,19 @@ def suggestions(kind: str):
 	"""Names already used for symptoms (kind=symptoms) or diagnoses (kind=diagnoses): helps typing."""
 	_require_staff()
 	_require_health()
-	doctype, field = ("Complaint", "complaints") if kind == "symptoms" else ("Diagnosis", "diagnosis")
-	return frappe.get_all(doctype, pluck=field, order_by="modified desc", limit=200)
+	table, field = (
+		("Patient Encounter Symptom", "complaint")
+		if kind == "symptoms"
+		else ("Patient Encounter Diagnosis", "diagnosis")
+	)
+	# words typed in another center stay there
+	rows = frappe.db.sql(
+		f"""select t.{field} from `tab{table}` t join `tabPatient Encounter` pe on pe.name = t.parent
+		where pe.custom_health_center = %s and t.parenttype = 'Patient Encounter'
+		group by t.{field} order by max(pe.modified) desc limit 200""",
+		centers.name(),
+	)
+	return [r[0] for r in rows]
 
 
 def _prescription_rows(items):
@@ -914,6 +943,8 @@ def save_consultation(
 	treatment. A finished consultation cannot be edited.
 	"""
 	_require_health()
+	if name:
+		centers.check("Patient Encounter", name, "Consultation")
 	if not name and (done := _by_client_id("Patient Encounter", client_id)):
 		return {
 			"name": done,
@@ -925,13 +956,9 @@ def save_consultation(
 		_loads(x) for x in (symptoms, diagnoses, prescriptions, treatments)
 	]
 	vitals = _loads(vitals) or {}
-	if not frappe.db.exists("Patient", patient):
-		frappe.throw(_("Please choose a patient"))
+	centers.check("Patient", patient)
 	practitioner = practitioner or _my_practitioner()
-	if not practitioner or not frappe.db.exists(
-		"Healthcare Practitioner", {"name": practitioner, "status": "Active"}
-	):
-		frappe.throw(_("Please choose the doctor for this consultation"))
+	_check_practitioner(practitioner)
 	date = getdate(date or nowdate())
 	if date > getdate():
 		frappe.throw(_("The date cannot be in the future"))
@@ -959,6 +986,8 @@ def save_consultation(
 		doc = frappe.get_doc("Patient Encounter", name)
 		if doc.docstatus != 0:
 			frappe.throw(_("A finished consultation cannot be changed"))
+		if doc.patient != patient:
+			frappe.throw(_("A consultation cannot be moved to another patient"))
 		doc.update(fields)
 	else:
 		doc = frappe.get_doc(
@@ -995,14 +1024,14 @@ def update_consultation(
 	were already ordered when it was finished, so they stay as they are.
 	"""
 	_require_health()
+	centers.check("Patient Encounter", name, "Consultation")
 	symptoms, diagnoses = _loads(symptoms), _loads(diagnoses)
 	vitals = _loads(vitals) or {}
 	if frappe.db.get_value("Patient Encounter", name, "docstatus") != 1:
 		frappe.throw(_("Only a finished consultation can be corrected this way"))
 	doc = frappe.get_doc("Patient Encounter", name)
 	if practitioner and practitioner != doc.practitioner:
-		if not frappe.db.exists("Healthcare Practitioner", {"name": practitioner, "status": "Active"}):
-			frappe.throw(_("Please choose the doctor for this consultation"))
+		_check_practitioner(practitioner)
 		doc.practitioner = practitioner
 	if not (notes or symptoms or diagnoses or doc.drug_prescription or doc.procedure_prescription):
 		frappe.throw(_("Write at least one observation"))
@@ -1055,6 +1084,7 @@ def discard_consultation(name: str):
 	status = frappe.db.get_value("Patient Encounter", name, "docstatus")
 	if status is None:
 		return {"name": name}  # already gone
+	centers.check("Patient Encounter", name, "Consultation")
 	if status != 0:
 		frappe.throw(_("A finished consultation cannot be deleted"))
 	for vs in frappe.get_all("Vital Signs", filters={"encounter": name, "docstatus": 0}, pluck="name"):
@@ -1086,7 +1116,7 @@ def _consultation_row(r):
 def consultations(patient: str | None = None, limit: int | str = 100):
 	_require_staff()
 	_require_health()
-	filters = {"docstatus": ["<", 2]}
+	filters = {"docstatus": ["<", 2], centers.FIELD: centers.name()}
 	if patient:
 		filters["patient"] = patient
 	rows = frappe.get_all(
@@ -1146,8 +1176,7 @@ def consultation(name: str):
 	"""One consultation with everything the doctor wrote and ordered."""
 	_require_staff()
 	_require_health()
-	if not frappe.db.exists("Patient Encounter", name):
-		frappe.throw(_("Consultation not found"), frappe.DoesNotExistError)
+	centers.check("Patient Encounter", name, "Consultation")
 	r = frappe.db.get_value(
 		"Patient Encounter",
 		name,
@@ -1213,7 +1242,7 @@ def prescriptions(patient: str | None = None, limit: int | str = 100):
 	"""Medicines a doctor prescribed (Medication Requests). They do not move stock."""
 	_require_staff()
 	_require_health()
-	filters = {"docstatus": ["<", 2]}
+	filters = {"docstatus": ["<", 2], centers.FIELD: centers.name()}
 	if patient:
 		filters["patient"] = patient
 	rows = frappe.get_all(
@@ -1257,7 +1286,12 @@ def treatments_requested(patient: str | None = None):
 	"""Treatments a doctor asked for in a consultation and that nobody has recorded yet."""
 	_require_staff()
 	_require_health()
-	filters = {"docstatus": 1, "template_dt": "Clinical Procedure Template", "status": ["like", "active%"]}
+	filters = {
+		"docstatus": 1,
+		"template_dt": "Clinical Procedure Template",
+		"status": ["like", "active%"],
+		centers.FIELD: centers.name(),
+	}
 	if patient:
 		filters["patient"] = patient
 	rows = frappe.get_all(
@@ -1281,23 +1315,26 @@ def treatments_requested(patient: str | None = None):
 
 
 def care_summary():
-	"""Numbers and latest procedures for the dashboard."""
+	"""Numbers and latest procedures of this center for the dashboard."""
+	center = centers.name()
 	month = nowdate()[:8] + "01"
 	week = frappe.utils.add_days(nowdate(), -6)
-	done = {"docstatus": 1, "status": "Completed"}
+	mine = {centers.FIELD: center}
+	done = {"docstatus": 1, "status": "Completed", **mine}
 	by_day = dict(
 		frappe.db.sql(
 			"""select start_date, count(*) from `tabClinical Procedure`
-		where docstatus = 1 and status = 'Completed' and start_date >= %s group by start_date""",
-			week,
+		where docstatus = 1 and status = 'Completed' and start_date >= %s and custom_health_center = %s
+		group by start_date""",
+			(week, center),
 		)
 	)
 	return {
-		"patients": frappe.db.count("Patient", {"status": "Active"}),
-		"new_patients": frappe.db.count("Patient", {"status": "Active", "creation": [">=", month]}),
+		"patients": frappe.db.count("Patient", {"status": "Active", **mine}),
+		"new_patients": frappe.db.count("Patient", {"status": "Active", "creation": [">=", month], **mine}),
 		"procedures_month": frappe.db.count("Clinical Procedure", {**done, "start_date": [">=", month]}),
 		"planned": frappe.db.count(
-			"Clinical Procedure", {"docstatus": 1, "status": ["in", ["Pending", "In Progress"]]}
+			"Clinical Procedure", {"docstatus": 1, "status": ["in", ["Pending", "In Progress"]], **mine}
 		),
 		"week": [
 			{
@@ -1306,13 +1343,14 @@ def care_summary():
 			}
 			for i in range(7)
 		],
-		"recent": _procedure_rows({"docstatus": 1}, limit=5),
+		"recent": _procedure_rows({"docstatus": 1, **mine}, limit=5),
 		"consultations": consultations(limit=5),
 		"requested": len(treatments_requested()),
 		"top_templates": frappe.db.sql(
 			"""select procedure_template as name, count(*) as n from `tabClinical Procedure`
-			where docstatus = 1 and status = 'Completed' and start_date >= %s group by procedure_template order by n desc limit 4""",
-			month,
+			where docstatus = 1 and status = 'Completed' and start_date >= %s and custom_health_center = %s
+			group by procedure_template order by n desc limit 4""",
+			(month, center),
 			as_dict=True,
 		),
 	}

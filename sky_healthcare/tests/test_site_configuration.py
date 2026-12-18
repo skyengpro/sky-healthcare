@@ -50,7 +50,7 @@ class TestSiteSettings(IntegrationTestCase):
 
 	def test_stock_issue_takes_the_batch_that_expires_first(self):
 		staff = make_staff()
-		medicine = make_medicine()
+		medicine = run_as(staff, make_medicine)
 		run_as(staff, receive, medicine, days_to_expiry=300)
 		first = run_as(staff, receive, medicine, days_to_expiry=100)["batch"]
 		result = run_as(staff, api.give_out, medicine=medicine, qty=5, reason="Other authorized adjustment")

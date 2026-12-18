@@ -4,7 +4,7 @@ ERPNext and Healthcare are required apps. Frappe installs them first if they are
 
 The app is tested with Frappe `v16.60.2`, ERPNext `v16.60.0` and Healthcare `v16.8.0` (see the README).
 
-Each migration applies the roles, site settings, custom fields and record sharing below again and overwrites local changes to them. Stock accounts are only filled in when empty. The last section lists what is only created when missing.
+Each migration applies the roles, site settings, custom fields and record sharing below again and overwrites local changes to them. Stock accounts are only filled in when empty. The first health center is created once (see [Health centers](#health-centers)). The last section lists what is only created when missing.
 
 Everything here is stored in the site's own database. Configuring, or later changing, one customer's site never affects another site.
 
@@ -12,10 +12,11 @@ Everything here is stored in the site's own database. Configuring, or later chan
 
 | Role | Access in the app |
 |---|---|
-| `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports |
-| `Clinic Admin` | Same, and approves or rejects requests, manages staff and deletes categories |
+| `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports of their own center |
+| `Clinic Admin` | Same, and approves or rejects the requests of their center and deletes categories |
+| `Health Network Admin` | The admin space only: health centers, and the people who work in them. No patients, stock or requests |
 
-Neither role has Desk access or permissions on documents. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
+None of these roles has Desk access or permissions on documents. A network administrator cannot also hold a center role. Network administrators are created by a System Manager in the Desk (role `Health Network Admin`), or with `"role": "network"` in the site setup file. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
 
 ## Site settings
 
@@ -54,9 +55,23 @@ This is enabled so that a doctor or nurse sees what colleagues prescribed. A use
 
 Desk forms fill in the practitioner from the signed-in user, which the removed permission used to do.
 
+## Health centers
+
+A site holds one or more health centers (DocType `Health Center`). Each center has its own medical store (warehouse) and its own staff. The medicine catalogue and the treatment types are shared by every center; stock, batches, minimum levels, movements, requests, patients and their records belong to one center.
+
+- **Where a record belongs.** Patients, consultations, vital signs, treatments, prescriptions, requested treatments, admissions, stock entries and medical requests have a `Health Center` field, set when they are created: from the user's center, from the patient, or from the warehouse. It never changes afterwards.
+- **Isolation.** Every call of the app reads and writes the user's own center only. A record of another center answers "not found". Desk users with ERPNext or Healthcare roles are not restricted by center.
+- **Batches.** ERPNext's `Batch.batch_qty` adds up every warehouse, so the app counts batch stock per store from the stock ledger, as ERPNext's own batch selection does.
+- **Staff.** Each person works in one center at a time. Only a network administrator moves them. Every move is kept in `Health Center Assignment` (from, to, who moved them); what they recorded stays in the center where they recorded it.
+- **First center.** The first migration with centers creates one named after the default company, on the existing `Medical Store`, assigns every app user to it and sets the center of every existing record. It runs only while the site has no center.
+- **Automatic reorder.** ERPNext makes one request per company. A request that holds the stores of several centers is split into one request per center.
+- **Notifications.** New requests reach the administrators of their center, expiring batches the staff of their center (daily, 60 days ahead). The site-wide Notifications the app used to install are removed at migration.
+
+A center is closed (disabled), never deleted. The staff of a closed center cannot sign in to the app until they are moved.
+
 ## Custom fields
 
-The app adds fields to Item, Stock Entry, Material Request, Patient, Patient Encounter, Clinical Procedure and Clinical Procedure Template. They are defined in `sky_healthcare/setup/install.py`.
+The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patient Encounter, Vital Signs, Clinical Procedure, Clinical Procedure Template, Medication Request, Service Request and Inpatient Record. They are defined in `sky_healthcare/setup/install.py`.
 
 ## Default administrator
 
@@ -75,9 +90,8 @@ The password is the same on every site and ignores the site's password policy. C
 Local changes to these are kept.
 
 - Item groups under `Medicine`, the `Clinical Procedures` item group and the units of measure
-- The `Medical Store` warehouse, on first install only
+- The `Medical Store` warehouse, on first install only, and the store of each new center
 - The medical stock account, when the chart has no stock account (see [Stock accounts](#stock-accounts))
-- Notifications for expiring batches, low stock and new requests
 - A Medication for each medicine and a Healthcare Practitioner for each app user
 
 `sky_healthcare.setup.site.setup` is a separate command. Only that command sets the date and number formats and disables public sign-up.

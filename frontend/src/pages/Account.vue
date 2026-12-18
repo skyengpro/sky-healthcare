@@ -9,6 +9,8 @@
         <div class="mt-0.5 truncate text-[13.5px] text-ink-mute">{{ session.user.email }}</div>
         <span class="mt-3 inline-block rounded-full px-2.5 py-1 text-[11.5px] font-semibold" :class="session.isAdmin ? 'bg-ink text-on-ink' : 'bg-apo-soft text-apo-deep'">
           {{ session.isAdmin ? t('Clinic Administrator') : t('Clinic Staff') }}</span>
+        <span v-if="session.center" class="ml-2 mt-3 inline-flex items-center gap-1 rounded-full bg-paper-deep px-2.5 py-1 text-[11.5px] font-semibold text-ink-soft">
+          <span class="lucide-hospital size-3" />{{ session.center.label }}</span>
       </div>
     </section>
 

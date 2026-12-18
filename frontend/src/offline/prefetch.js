@@ -29,7 +29,6 @@ async function run(session) {
     () => get('requests'),
     () => get('movements', { kind: 'out', limit: 12 }),
     () => get('expiring', { days: 90 }),
-    session.isAdmin && (() => get('staff')),
     session.health && (() => get(H('patients'))),
     session.health && (() => get(H('practitioners'))),
     session.health && (() => get(H('procedure_templates'))),
