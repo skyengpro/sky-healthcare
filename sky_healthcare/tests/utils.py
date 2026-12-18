@@ -28,8 +28,11 @@ def default_center():
 	return frappe.db.get_value("Health Center", {}, "name", order_by="creation asc")
 
 
+CENTER_DETAILS = {"region": "Littoral", "town": "Douala", "responsible": "Test Manager"}
+
+
 def make_center():
-	return network.save_health_center(center_name=unique("ZZ Center"))["name"]
+	return network.save_health_center(center_name=unique("ZZ Center"), **CENTER_DETAILS)["name"]
 
 
 def admin_in_center(test_class, center=None):

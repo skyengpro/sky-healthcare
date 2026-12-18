@@ -17,13 +17,17 @@ import re
 
 import frappe
 from frappe import _
+from frappe.query_builder import Order
+from frappe.query_builder.functions import Max
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
-from sky_healthcare import centers
+from sky_healthcare import centers, lab
 from sky_healthcare.api import (
 	_allocate,
 	_company,
 	_existing,
+	_in_store,
+	_limit,
 	_owner,
 	_require_staff,
 	_submit,
@@ -31,6 +35,7 @@ from sky_healthcare.api import (
 	_warehouse,
 	_writes,
 )
+from sky_healthcare.plain_text import escape, unescape
 
 PROCEDURE_REASON = "Used in a procedure"
 PROCEDURE_GROUP = "Clinical Procedures"
@@ -250,10 +255,12 @@ def patient(name: str):
 		as_dict=True,
 	)
 	_patient_row(p)
+	p.allergies, p.medical_history = unescape(p.allergies), unescape(p.medical_history)
 	p.procedures = procedures(patient=name)
 	p.consultations = consultations(patient=name)
 	p.prescriptions = prescriptions(patient=name)
 	p.treatments_requested = treatments_requested(patient=name)
+	p.lab_tests = lab.requested(patient=name)
 	p.vitals = _vitals_rows({"patient": name, "docstatus": 1})
 	from sky_healthcare.inpatient import stays
 
@@ -296,8 +303,8 @@ def save_patient(
 		"dob": dob or None,
 		"mobile": (mobile or "").strip(),
 		"blood_group": blood_group,
-		"allergies": allergies or "",
-		"medical_history": medical_history or "",
+		"allergies": escape(allergies),
+		"medical_history": escape(medical_history),
 	}
 	if name:
 		centers.check("Patient", name)
@@ -315,8 +322,12 @@ def save_patient(
 # ------------------------------------------------------------------ procedure templates
 
 
-def _items_arg(items):
-	"""[{medicine, qty}] from the app -> validated rows for a Clinical Procedure Item table."""
+def _items_arg(items, template=None):
+	"""[{medicine, qty}] from the app -> validated rows for a Clinical Procedure Item table.
+
+	Only products of the store, and what `template` already uses (it may have been made in the Desk).
+	"""
+	kept = {r.medicine for r in _item_rows(template, "Clinical Procedure Template")} if template else set()
 	if isinstance(items, str):
 		items = json.loads(items or "[]")
 	rows = []
@@ -329,7 +340,7 @@ def _items_arg(items):
 		item = frappe.db.get_value(
 			"Item", {"name": code, "disabled": 0}, ["name", "item_name", "stock_uom"], as_dict=True
 		)
-		if not item:
+		if not item or (item.name not in kept and not _in_store(item.name)):
 			frappe.throw(_("Medicine not found: {0}").format(code))
 		rows.append(
 			{
@@ -404,7 +415,7 @@ def save_procedure_template(
 	template = (template or "").strip()
 	if not template:
 		frappe.throw(_("Please enter the name of the treatment type"))
-	rows = _items_arg(items)
+	rows = _items_arg(items, name)
 	fields = {
 		"description": (description or "").strip() or template,
 		"consume_stock": 1 if rows else 0,
@@ -470,7 +481,7 @@ def _procedure_rows(filters, limit=100):
 			"custom_cancelled_by",
 		],
 		order_by="start_date desc, creation desc",
-		limit=cint(limit),
+		limit=_limit(limit),
 	)
 	names = _user_names([r.owner for r in rows] + [r.custom_cancelled_by for r in rows])
 	entries = {}
@@ -581,7 +592,7 @@ def record_procedure(
 	if not frappe.db.exists("Clinical Procedure Template", template):
 		frappe.throw(_("Please choose a treatment"))
 	rows = (
-		_items_arg(items)
+		_items_arg(items, template)
 		if items is not None
 		else [
 			{
@@ -605,9 +616,12 @@ def record_procedure(
 			service_request,
 			["patient", "template_dn", "docstatus", "status"],
 			as_dict=True,
+			for_update=True,  # two people recording it at the same time would take the medicines out twice
 		)
 		if not sr or sr.patient != patient or sr.template_dn != template or sr.docstatus != 1:
 			frappe.throw(_("This treatment was not asked for this patient"))
+		if not (sr.status or "").startswith("active"):  # cancelling the treatment makes it active again
+			frappe.throw(_("This treatment was already recorded for this request"))
 	cp = frappe.get_doc(
 		{
 			"doctype": "Clinical Procedure",
@@ -812,9 +826,9 @@ def practitioners():
 	_require_staff()
 	_require_health()
 	rows = frappe.db.sql(
-		f"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
+		"""select hp.name, hp.practitioner_name, hp.user_id from `tabHealthcare Practitioner` hp
 		join `tabUser` u on u.name = hp.user_id
-		where hp.status = 'Active' and u.{centers.FIELD} = %s order by hp.practitioner_name asc""",
+		where hp.status = 'Active' and u.custom_health_center = %s order by hp.practitioner_name asc""",
 		centers.name(),
 		as_dict=True,
 	)
@@ -850,25 +864,37 @@ def suggestions(kind: str):
 		else ("Patient Encounter Diagnosis", "diagnosis")
 	)
 	# words typed in another center stay there
-	rows = frappe.db.sql(
-		f"""select t.{field} from `tab{table}` t join `tabPatient Encounter` pe on pe.name = t.parent
-		where pe.custom_health_center = %s and t.parenttype = 'Patient Encounter'
-		group by t.{field} order by max(pe.modified) desc limit 200""",
-		centers.name(),
+	row, encounter = frappe.qb.DocType(table), frappe.qb.DocType("Patient Encounter")
+	rows = (
+		frappe.qb.from_(row)
+		.join(encounter)
+		.on(encounter.name == row.parent)
+		.select(row[field])
+		.where((encounter[centers.FIELD] == centers.name()) & (row.parenttype == "Patient Encounter"))
+		.groupby(row[field])
+		.orderby(Max(encounter.modified), order=Order.desc)
+		.limit(200)
+		.run()
 	)
 	return [r[0] for r in rows]
 
 
 def _prescription_rows(items):
+	from sky_healthcare.api import _medicine_groups
+
 	rows = []
+	groups = _medicine_groups()
 	for r in items or []:
 		code = r.get("medicine")
 		if not code:
 			continue
 		item = frappe.db.get_value(
-			"Item", {"name": code, "disabled": 0}, ["name", "item_name", "custom_medication"], as_dict=True
+			"Item",
+			{"name": code, "disabled": 0},
+			["name", "item_name", "item_group", "custom_medication"],
+			as_dict=True,
 		)
-		if not item:
+		if not item or item.item_group not in groups:  # a consumable is used in a treatment, not prescribed
 			frappe.throw(_("Medicine not found: {0}").format(code))
 		med = item.custom_medication or _medication_of(code)
 		if not med:
@@ -889,20 +915,33 @@ def _prescription_rows(items):
 				"dosage": dosage,
 				"period": period,
 				"dosage_form": frappe.db.get_value("Medication", med, "dosage_form") or "Tablet",
-				"comment": r.get("comment") or "",
+				"comment": escape(r.get("comment")),
 			}
 		)
 	return rows
 
 
+def _vital_values(vitals):
+	"""The vital signs that were filled in. Frappe Health keeps most of them as free text, so they are checked here."""
+	out = {}
+	for key in VITALS:
+		# "37,5" is how a French keyboard writes it; flt() would read 70,5 kg as 705
+		value = str((vitals or {}).get(key) or "").strip().replace(",", ".")
+		if not value:
+			continue
+		if not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3})?", value):
+			frappe.throw(_("Please write the vital signs as numbers, like 37.5"))
+		out[key] = flt(value) if key in ("weight", "height") else value
+	return out
+
+
 def _save_vitals(doc, vitals, finish):
-	vitals = {k: v for k, v in (vitals or {}).items() if k in VITALS and str(v or "").strip() != ""}
+	data = _vital_values(vitals)
 	existing = frappe.db.get_value("Vital Signs", {"encounter": doc.name, "docstatus": 0}, "name")
-	if not vitals:
+	if not data:
 		if existing:
 			frappe.delete_doc("Vital Signs", existing, ignore_permissions=True)
 		return
-	data = {k: (flt(v) if k in ("weight", "height") else str(v).strip()) for k, v in vitals.items()}
 	if existing:
 		vs = frappe.get_doc("Vital Signs", existing)
 		for k in VITALS:
@@ -939,13 +978,15 @@ def save_consultation(
 	vitals: dict | str | None = None,
 	prescriptions: list | str | None = None,
 	treatments: list | str | None = None,
+	lab_tests: list | str | None = None,
 	finish: int | bool | str = 0,
 	client_id: str | None = None,
 ):
 	"""Save a consultation as a draft, or finish it (the doctor's orders are then created).
 
-	Finishing creates a Prescription (Medication Request) per medicine and a requested Treatment (Service Request) per
-	treatment. A finished consultation cannot be edited.
+	Finishing creates a Prescription (Medication Request) per medicine, and a Service Request per treatment and per
+	laboratory test. A finished consultation cannot be edited. `lab_tests` left out keeps the tests of a draft
+	(an older version of the app does not send them).
 	"""
 	_require_health()
 	if name:
@@ -957,8 +998,8 @@ def save_consultation(
 		}
 	if name and cint(finish) and frappe.db.get_value("Patient Encounter", name, "docstatus") == 1:
 		return {"name": name, "status": "done"}  # finished already (the first answer was lost)
-	symptoms, diagnoses, prescriptions, treatments = [
-		_loads(x) for x in (symptoms, diagnoses, prescriptions, treatments)
+	symptoms, diagnoses, prescriptions, treatments, lab_tests = [
+		_loads(x) for x in (symptoms, diagnoses, prescriptions, treatments, lab_tests)
 	]
 	vitals = _loads(vitals) or {}
 	centers.check("Patient", patient)
@@ -970,7 +1011,7 @@ def save_consultation(
 	for tpl in treatments or []:
 		if not frappe.db.exists("Clinical Procedure Template", {"name": tpl, "disabled": 0}):
 			frappe.throw(_("Treatment type not found: {0}").format(tpl))
-	if cint(finish) and not (notes or symptoms or diagnoses or prescriptions or treatments):
+	if cint(finish) and not (notes or symptoms or diagnoses or prescriptions or treatments or lab_tests):
 		frappe.throw(_("Write at least one observation before finishing"))
 	fields = {
 		"patient": patient,
@@ -979,7 +1020,7 @@ def save_consultation(
 		"company": _company(),
 		"appointment_type": ensure_appointment_type(),
 		"encounter_date": date,
-		"encounter_comment": notes or "",
+		"encounter_comment": escape(notes),
 	}
 	rows = {
 		"symptoms": [{"complaint": n} for n in _named("Complaint", "complaints", symptoms)],
@@ -987,6 +1028,8 @@ def save_consultation(
 		"drug_prescription": _prescription_rows(prescriptions),
 		"procedure_prescription": [{"procedure": t} for t in dict.fromkeys(treatments or [])],
 	}
+	if lab_tests is not None:
+		rows["lab_test_prescription"] = lab.rows(lab_tests, draft=name)
 	if name:
 		doc = frappe.get_doc("Patient Encounter", name)
 		if doc.docstatus != 0:
@@ -1025,8 +1068,8 @@ def update_consultation(
 ):
 	"""Correct what the doctor wrote on a finished consultation.
 
-	The doctor, symptoms, diagnoses, observation and vital signs can be changed. The prescription and the treatments
-	were already ordered when it was finished, so they stay as they are.
+	The doctor, symptoms, diagnoses, observation and vital signs can be changed. The prescription, the laboratory
+	tests and the treatments were already ordered when it was finished, so they stay as they are.
 	"""
 	_require_health()
 	centers.check("Patient Encounter", name, "Consultation")
@@ -1038,9 +1081,10 @@ def update_consultation(
 	if practitioner and practitioner != doc.practitioner:
 		_check_practitioner(practitioner)
 		doc.practitioner = practitioner
-	if not (notes or symptoms or diagnoses or doc.drug_prescription or doc.procedure_prescription):
+	ordered = doc.drug_prescription or doc.procedure_prescription or doc.lab_test_prescription
+	if not (notes or symptoms or diagnoses or ordered):
 		frappe.throw(_("Write at least one observation"))
-	doc.encounter_comment = notes or ""
+	doc.encounter_comment = escape(notes)
 	doc.set("symptoms", [{"complaint": n} for n in _named("Complaint", "complaints", symptoms)])
 	doc.set("diagnosis", [{"diagnosis": n} for n in _named("Diagnosis", "diagnosis", diagnoses)])
 	doc.flags.ignore_permissions = True
@@ -1052,11 +1096,7 @@ def update_consultation(
 
 def _edit_vitals(doc, vitals):
 	"""Change the vital signs of a finished consultation (a new reading is created if there was none)."""
-	data = {
-		k: (flt(v) if k in ("weight", "height") else str(v).strip())
-		for k, v in (vitals or {}).items()
-		if k in VITALS and str(v or "").strip() != ""
-	}
+	data = _vital_values(vitals)
 	existing = frappe.db.get_value("Vital Signs", {"encounter": doc.name, "docstatus": ["<", 2]}, "name")
 	if not data and not existing:
 		return
@@ -1069,6 +1109,11 @@ def _edit_vitals(doc, vitals):
 	vs.flags.ignore_permissions = True
 	vs.flags.ignore_validate_update_after_submit = True
 	vs.save()
+
+
+def _hhmm(value):
+	"""A Time field is read as a timedelta, whose text has no leading zero ("9:05:00")."""
+	return str(value).zfill(8)[:5] if value is not None else ""
 
 
 def nowtime_str():
@@ -1106,6 +1151,7 @@ def _consultation_row(r):
 			"Healthcare Practitioner", r.practitioner, "practitioner_name"
 		)
 	r.state = "done" if r.docstatus == 1 else "cancelled" if r.docstatus == 2 else "draft"
+	r.encounter_comment = unescape(r.encounter_comment)
 	r.symptoms = frappe.get_all(
 		"Patient Encounter Symptom", filters={"parent": r.name}, pluck="complaint", order_by="idx"
 	)
@@ -1114,6 +1160,9 @@ def _consultation_row(r):
 	)
 	r.prescription_count = frappe.db.count("Drug Prescription", {"parent": r.name})
 	r.treatment_count = frappe.db.count("Procedure Prescription", {"parent": r.name})
+	r.lab_test_count = frappe.db.count(
+		"Lab Prescription", {"parent": r.name, "parenttype": "Patient Encounter"}
+	)
 	return r
 
 
@@ -1139,10 +1188,10 @@ def consultations(patient: str | None = None, limit: int | str = 100):
 			"docstatus",
 		],
 		order_by="encounter_date desc, encounter_time desc",
-		limit=cint(limit),
+		limit=_limit(limit),
 	)
 	for r in rows:
-		r.time = str(r.encounter_time)[:5] if r.encounter_time else ""
+		r.time = _hhmm(r.encounter_time)
 		_consultation_row(r)
 	return rows
 
@@ -1200,7 +1249,7 @@ def consultation(name: str):
 		],
 		as_dict=True,
 	)
-	r.time = str(r.encounter_time)[:5] if r.encounter_time else ""
+	r.time = _hhmm(r.encounter_time)
 	_consultation_row(r)
 	r.prescriptions = frappe.get_all(
 		"Drug Prescription",
@@ -1216,6 +1265,7 @@ def consultation(name: str):
 		order_by="idx",
 	)
 	for p in r.prescriptions:
+		p.comment = unescape(p.comment)
 		if p.medication_request:
 			mr = (
 				frappe.db.get_value(
@@ -1235,6 +1285,7 @@ def consultation(name: str):
 			frappe.db.get_value("Service Request", t.service_request, "status") if t.service_request else None
 		)
 		t.done = bool(t.status and t.status.startswith("completed"))
+	r.lab_tests = lab.of_consultation(name)
 	r.vitals = (_vitals_rows({"encounter": name, "docstatus": ["<", 2]}) or [None])[0]
 	from sky_healthcare.inpatient import stays
 
@@ -1267,16 +1318,25 @@ def prescriptions(patient: str | None = None, limit: int | str = 100):
 			"quantity",
 			"dosage",
 			"period",
-			"comment",
 			"status",
 			"order_date",
 			"practitioner_name",
 			"order_group",
 		],
 		order_by="order_date desc, creation desc",
-		limit=cint(limit),
+		limit=_limit(limit),
+	)
+	# what the doctor wrote beside the medicine ("after meals") stays on the row of the consultation
+	comments = dict(
+		frappe.get_all(
+			"Drug Prescription",
+			filters={"medication_request": ["in", [r.name for r in rows] or [""]]},
+			fields=["medication_request", "comment"],
+			as_list=True,
+		)
 	)
 	for r in rows:
+		r.comment = unescape(comments.get(r.name))
 		r.medicine_name = (
 			frappe.db.get_value("Item", r.medication_item, "item_name") if r.medication_item else r.medication
 		)
@@ -1325,7 +1385,9 @@ def treatments_requested(patient: str | None = None):
 
 
 def care_summary():
-	"""Numbers and latest procedures of this center for the dashboard."""
+	"""Numbers, hospital stays and latest procedures of this center for the dashboard."""
+	from sky_healthcare import inpatient
+
 	center = centers.name()
 	month = nowdate()[:8] + "01"
 	week = frappe.utils.add_days(nowdate(), -6)
@@ -1355,6 +1417,7 @@ def care_summary():
 		],
 		"recent": _procedure_rows({"docstatus": 1, **mine}, limit=5),
 		"consultations": consultations(limit=5),
+		"hospital": inpatient.summary(),
 		"requested": len(treatments_requested()),
 		"top_templates": frappe.db.sql(
 			"""select procedure_template as name, count(*) as n from `tabClinical Procedure`

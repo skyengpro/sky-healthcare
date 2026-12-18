@@ -12,7 +12,8 @@
         </template>
         <template v-if="!isNew" #actions>
           <Btn v-if="readonly && !editing" icon="lucide-pencil" :label="t('Edit')" @click="editing = true" />
-          <Btn v-if="readonly && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')" @click="admitting = true" />
+          <Btn v-if="readonly && !editing && !d.stay && !d.patient_in_hospital && !d.pending" icon="lucide-bed-single" :label="t('Keep in hospital')"
+            :to="{ name: 'patient', params: { name: d.patient }, query: { tab: 'hospital', admit: d.name } }" />
           <Btn icon="lucide-user-round" :label="t('Patient file')" :to="{ name: 'patient', params: { name: d.patient } }" />
         </template>
       </PageHeader>
@@ -40,6 +41,18 @@
               </li>
             </ul>
           </Panel>
+          <Panel :title="t('Laboratory tests')" :count="labTests.length || null">
+            <EmptyState v-if="!labTests.length" icon="lucide-flask-conical" :title="t('No laboratory test asked')" />
+            <ul v-else class="px-2 pb-2">
+              <li v-for="x in labTests" :key="x.test" class="flex items-center gap-3 rounded-[12px] px-3 py-3">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-info-soft text-info"><span class="lucide-flask-conical size-4" /></span>
+                <div class="min-w-0 flex-1 break-words">
+                  <div class="text-[14.5px] font-semibold text-ink">{{ t(x.test) }}</div>
+                  <div v-if="x.note" class="text-[12.5px] text-ink-mute">{{ x.note }}</div>
+                </div>
+              </li>
+            </ul>
+          </Panel>
           <Panel :title="t('Treatments asked')" :count="d.treatments.length || null">
             <EmptyState v-if="!d.treatments.length" icon="lucide-stethoscope" :title="t('No treatment asked')" />
             <ul v-else class="px-2 pb-2">
@@ -53,7 +66,7 @@
           </Panel>
         </div>
         <aside class="space-y-4">
-          <RouterLink v-if="d.stay" :to="{ name: 'patient', params: { name: d.patient } }" class="surface block p-5 transition hover:shadow-lift">
+          <RouterLink v-if="d.stay" :to="{ name: 'patient', params: { name: d.patient }, query: { tab: 'hospital' } }" class="surface block p-5 transition hover:shadow-lift">
             <p class="eyebrow flex items-center gap-1.5"><span class="lucide-bed-single size-3.5" />{{ d.stay.in_hospital ? t('In hospital') : t('Was kept in hospital') }}</p>
             <p class="mt-2 text-[14px] font-semibold text-ink">{{ [d.stay.ward, d.stay.bed].filter(Boolean).join(' · ') }}</p>
             <p class="mt-0.5 text-[13px] text-ink-mute">
@@ -92,7 +105,7 @@
               <label v-for="v in VITAL_FIELDS" :key="v.key" class="block">
                 <span class="text-[12px] text-ink-mute">{{ t(v.label) }}</span>
                 <span class="relative mt-1 block">
-                  <input v-model="form.vitals[v.key]" inputmode="decimal" :placeholder="v.hint"
+                  <input v-model="form.vitals[v.key]" :inputmode="v.mode || 'decimal'" :placeholder="v.hint"
                     class="h-11 w-full rounded-[12px] border border-line bg-card px-3 pr-11 text-[14px] text-ink tabular outline-none transition placeholder:text-ink-faint focus:border-apo-mid focus:ring-4 focus:ring-apo/10" />
                   <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-ink-mute">{{ v.unit }}</span>
                 </span>
@@ -104,7 +117,7 @@
           <TagInput v-model="form.diagnoses" :label="t('Diagnosis')" :suggestions="diagnosisHints" :placeholder="t('Type a diagnosis, press Enter')" />
         </div>
 
-        <p v-if="editing" class="rounded-[12px] bg-paper-deep px-3.5 py-2.5 text-[13px] text-ink-mute">{{ t('The prescription and the treatments were already ordered, so they cannot be changed here.') }}</p>
+        <p v-if="editing" class="rounded-[12px] bg-paper-deep px-3.5 py-2.5 text-[13px] text-ink-mute">{{ t('The prescription, the laboratory tests and the treatments were already ordered, so they cannot be changed here.') }}</p>
 
         <div v-if="!editing" class="surface p-5 md:p-6">
           <div class="mb-3 flex items-baseline justify-between"><h2 class="text-[15px] font-semibold text-ink">{{ t('Prescription') }}</h2>
@@ -112,7 +125,7 @@
           <ul class="space-y-3">
             <li v-for="(r, i) in form.prescriptions" :key="r.key" class="rounded-[16px] border border-line bg-paper/60 p-3 md:p-4">
               <div class="flex items-start gap-2">
-                <div class="min-w-0 flex-1"><MedicinePicker v-model="r.medicine" size="md" @select="(m) => (r.stock = m ? m.stock : null)" /></div>
+                <div class="min-w-0 flex-1"><MedicinePicker v-model="r.medicine" kind="medicine" size="md" @select="(m) => (r.stock = m ? m.stock : null)" /></div>
                 <button type="button" class="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-mute transition hover:bg-alert-soft hover:text-alert" :aria-label="t('Remove')"
                   @click="form.prescriptions.splice(i, 1)"><span class="lucide-x size-4" /></button>
               </div>
@@ -126,6 +139,12 @@
           </ul>
           <button type="button" class="mt-3 inline-flex items-center gap-1.5 rounded-full px-2 py-1.5 text-[13px] font-semibold text-apo transition hover:bg-apo-mist" @click="addRx">
             <span class="lucide-plus size-4" /> {{ t('Add a medicine') }}</button>
+        </div>
+
+        <div v-if="!editing" class="surface p-5 md:p-6">
+          <div class="mb-3 flex items-baseline justify-between gap-3"><h2 class="text-[15px] font-semibold text-ink">{{ t('Laboratory tests') }}</h2>
+            <span class="text-[12px] text-ink-mute">{{ t('Exams the patient has to do') }}</span></div>
+          <LabTestPicker v-model="form.lab_tests" :tests="testList" />
         </div>
 
         <div v-if="!editing" class="surface p-5 md:p-6">
@@ -157,7 +176,6 @@
           </div>
         </div>
       </form>
-      <AdmitDialog v-if="d" v-model:open="admitting" :consultation="d.name" :patient-name="d.patient_name" />
     </template>
   </div>
 </template>
@@ -175,8 +193,8 @@ import Initials from '@/components/Initials.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import TagInput from '@/components/TagInput.vue'
 import PatientPicker from '@/components/PatientPicker.vue'
+import LabTestPicker from '@/components/LabTestPicker.vue'
 import MedicinePicker from '@/components/MedicinePicker.vue'
-import AdmitDialog from '@/components/AdmitDialog.vue'
 import { get, write } from '@/api'
 import { saved } from '@/offline/notify'
 import { t } from '@/i18n'
@@ -193,6 +211,7 @@ const loading = ref(true)
 const d = ref(null)
 const doctors = ref([])
 const templates = ref([])
+const testList = ref([])
 const symptomHints = ref([])
 const diagnosisHints = ref([])
 const saving = ref('')
@@ -203,18 +222,41 @@ let seq = 0
 const VITAL_FIELDS = [
   { key: 'temperature', label: 'Temperature', unit: '°C', hint: '37.0' },
   { key: 'pulse', label: 'Pulse', unit: '/min', hint: '80' },
-  { key: 'bp_systolic', label: 'Blood pressure, high', unit: 'mmHg', hint: '120' },
-  { key: 'bp_diastolic', label: 'Blood pressure, low', unit: 'mmHg', hint: '80' },
-  { key: 'respiratory_rate', label: 'Breathing', unit: '/min', hint: '16' },
+  { key: 'bp', label: 'Blood pressure', unit: 'mmHg', hint: '120/80', mode: 'text' }, // a number pad has no slash
+  { key: 'respiratory_rate', label: 'Respiration', unit: '/min', hint: '16' },
   { key: 'weight', label: 'Weight', unit: 'kg', hint: '' },
   { key: 'height', label: 'Height', unit: 'cm', hint: '' },
 ]
 const blankVitals = () => Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, '']))
-const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], treatments: [] })
+// one box on the screen ("120/80"), two values in the record
+let bpRead = { text: '' } // as it was read: an old reading with one value only is kept when it is not touched
+function readBp(v = {}) {
+  const { bp_systolic: high = '', bp_diastolic: low = '' } = v || {}
+  bpRead = { text: high || low ? `${high || ''}/${low || ''}` : v?.bp || '', high, low }
+  return bpRead.text
+}
+/** The vital signs to send, or null (with the reason on the screen) when one cannot be read. */
+function vitalsToSend() {
+  const { bp, ...typed } = form.vitals
+  // "37,5" is how a French keyboard writes it
+  const rest = Object.fromEntries(Object.entries(typed).map(([k, v]) => [k, String(v || '').trim().replace(',', '.')]))
+  if (Object.values(rest).some((v) => v && !/^\d{1,3}(\.\d{1,3})?$/.test(v))) return refuse('Write the vital signs as numbers, like 37.5.')
+  const text = String(bp || '').trim()
+  if (!text) return { ...rest, bp_systolic: '', bp_diastolic: '' }
+  const m = /^(\d{2,3})\s*[/\s-]\s*(\d{2,3})$/.exec(text)
+  if (m) return { ...rest, bp_systolic: m[1], bp_diastolic: m[2] }
+  return text === bpRead.text ? { ...rest, bp_systolic: bpRead.high || '', bp_diastolic: bpRead.low || '' } : refuse('Write the blood pressure like 120/80.')
+}
+function refuse(message) {
+  error.value = t(message)
+  return null
+}
+const form = reactive({ patient: null, practitioner: null, date: null, symptoms: [], diagnoses: [], notes: '', vitals: blankVitals(), prescriptions: [], lab_tests: [], treatments: [] })
 
 const editing = ref(false)
-const admitting = ref(false)
 const readonly = computed(() => !isNew.value && d.value?.state === 'done')
+// a consultation kept on the device by an older version of the app has none
+const labTests = computed(() => d.value.lab_tests || [])
 const lockedPatient = computed(() => !!(form.patient && (!isNew.value || route.query.patient)))
 const backTo = computed(() => { const p = form.patient || route.query.patient; return p ? { name: 'patient', params: { name: p } } : '/patients' })
 const backLabel = computed(() => lockedName.value || t('Patients'))
@@ -225,16 +267,19 @@ const toggleTreatment = (n) => (form.treatments = form.treatments.includes(n) ? 
 function vitalRows(v) {
   const rows = [
     { key: 't', label: 'Temperature', value: v.temperature, unit: '°C' }, { key: 'p', label: 'Pulse', value: v.pulse, unit: '/min' },
-    { key: 'bp', label: 'Blood pressure', value: v.bp, unit: 'mmHg' }, { key: 'r', label: 'Breathing', value: v.respiratory_rate, unit: '/min' },
+    { key: 'bp', label: 'Blood pressure', value: v.bp, unit: 'mmHg' }, { key: 'r', label: 'Respiration', value: v.respiratory_rate, unit: '/min' },
     { key: 'w', label: 'Weight', value: v.weight, unit: 'kg' }, { key: 'h', label: 'Height', value: v.height, unit: 'cm' },
   ]
   return rows.filter((r) => r.value)
 }
 
 async function loadLists() {
-  const [doc, tpl, sym, dia] = await Promise.all([get(H('practitioners')), get(H('procedure_templates')), get(H('suggestions'), { kind: 'symptoms' }), get(H('suggestions'), { kind: 'diagnoses' })])
+  const [doc, tpl, lab, sym, dia] = await Promise.all([get(H('practitioners')), get(H('procedure_templates')),
+    get('sky_healthcare.lab.lab_tests').catch(() => []), // missing from the offline copy: a test can still be typed
+    get(H('suggestions'), { kind: 'symptoms' }), get(H('suggestions'), { kind: 'diagnoses' })])
   doctors.value = doc
   templates.value = tpl
+  testList.value = lab.map((x) => x.name)
   symptomHints.value = sym
   diagnosisHints.value = dia
 }
@@ -242,19 +287,21 @@ async function loadLists() {
 async function load() {
   loading.value = true
   error.value = ''
+  readBp()
   try {
     await loadLists()
     if (isNew.value) {
       Object.assign(form, { patient: route.query.patient || null, practitioner: session.practitioner, symptoms: [], diagnoses: [], notes: '',
-        vitals: blankVitals(), prescriptions: [], treatments: [] })
+        vitals: blankVitals(), prescriptions: [], lab_tests: [], treatments: [] })
       if (form.patient) lockedName.value = (await get(H('patient'), { name: form.patient })).patient_name
     } else {
       d.value = await get(H('consultation'), { name: props.name })
       lockedName.value = d.value.patient_name
       Object.assign(form, { patient: d.value.patient, practitioner: d.value.practitioner, date: d.value.encounter_date,
         symptoms: [...d.value.symptoms], diagnoses: [...d.value.diagnoses], notes: d.value.encounter_comment || '',
-        vitals: { ...blankVitals(), ...Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, d.value.vitals?.[v.key] ?? ''])) },
+        vitals: { ...blankVitals(), ...Object.fromEntries(VITAL_FIELDS.map((v) => [v.key, d.value.vitals?.[v.key] ?? ''])), bp: readBp(d.value.vitals) },
         prescriptions: d.value.prescriptions.map((p) => ({ key: `rx${seq++}`, medicine: p.medicine, dosage: p.dosage, period: p.period, comment: p.comment || '', stock: null })),
+        lab_tests: labTests.value.map((x) => ({ test: x.test, note: x.note || '' })),
         treatments: d.value.treatments.map((x) => x.template) })
     }
   } catch (e) {
@@ -269,19 +316,22 @@ async function save(finish) {
   error.value = ''
   if (!form.patient) return (error.value = t('Please choose a patient.'))
   if (!form.practitioner) return (error.value = t('Please choose the doctor.'))
+  const vitals = vitalsToSend()
+  if (!vitals) return
   const rx = form.prescriptions.filter((r) => r.medicine)
   saving.value = finish ? 'finish' : 'draft'
   try {
     const res = await write(H('save_consultation'), {
       name: isNew.value ? undefined : props.name, patient: form.patient, practitioner: form.practitioner,
-      symptoms: form.symptoms, diagnoses: form.diagnoses, notes: form.notes, vitals: form.vitals,
-      prescriptions: rx.map((r) => ({ medicine: r.medicine, dosage: r.dosage, period: r.period, comment: r.comment })), treatments: form.treatments, finish: finish ? 1 : 0,
+      symptoms: form.symptoms, diagnoses: form.diagnoses, notes: form.notes, vitals,
+      prescriptions: rx.map((r) => ({ medicine: r.medicine, dosage: r.dosage, period: r.period, comment: r.comment })),
+      lab_tests: form.lab_tests.map((x) => ({ test: x.test, note: x.note })), treatments: form.treatments, finish: finish ? 1 : 0,
     }, finish ? t('Finish a consultation') : t('Save a draft'), {
       creates: isNew.value ? 'consultation' : undefined, summary: [lockedName.value || form.patient, form.notes].filter(Boolean).join(' · '),
       meta: { patient_name: lockedName.value, practitioner_name: doctors.value.find((x) => x.name === form.practitioner)?.practitioner_name },
     })
     saved(res, finish ? t('Consultation finished') : t('Draft saved'),
-      finish ? [rx.length && t('{0} medicine(s) prescribed', rx.length), form.treatments.length && t('{0} treatment(s) asked', form.treatments.length)].filter(Boolean).join(' · ') : '')
+      finish ? [rx.length && t('{0} medicine(s) prescribed', rx.length), form.lab_tests.length && t('{0} laboratory test(s) asked', form.lab_tests.length), form.treatments.length && t('{0} treatment(s) asked', form.treatments.length)].filter(Boolean).join(' · ') : '')
     ui.version++
     // a consultation kept on the device opens like any other, tagged as waiting to be sent
     if (isNew.value) router.replace({ name: 'consultation', params: { name: res.name } })
@@ -301,9 +351,11 @@ function cancelEdit() {
 async function saveEdit() {
   error.value = ''
   if (!form.practitioner) return (error.value = t('Please choose the doctor.'))
+  const vitals = vitalsToSend()
+  if (!vitals) return
   saving.value = 'edit'
   try {
-    const res = await write(H('update_consultation'), { name: props.name, practitioner: form.practitioner, symptoms: form.symptoms, diagnoses: form.diagnoses, notes: form.notes, vitals: form.vitals },
+    const res = await write(H('update_consultation'), { name: props.name, practitioner: form.practitioner, symptoms: form.symptoms, diagnoses: form.diagnoses, notes: form.notes, vitals },
       t('Edit a consultation'), { summary: lockedName.value || form.patient })
     saved(res, t('Consultation updated'))
     editing.value = false

@@ -19,21 +19,12 @@
 
       <PendingChanges :items="waitingHere" />
 
-      <!-- in hospital now -->
-      <div v-if="p.in_hospital" class="surface mb-4 flex flex-wrap items-center gap-4 border-info/20 p-5">
-        <span class="flex size-11 shrink-0 items-center justify-center rounded-full bg-info-soft text-info"><span class="lucide-bed-single size-5" /></span>
-        <div class="min-w-0 flex-1">
-          <div class="text-[15px] font-semibold text-ink">
-            {{ t('In hospital') }} · {{ [p.in_hospital.ward, p.in_hospital.bed].filter(Boolean).join(' · ') }}
-          </div>
-          <div class="mt-0.5 text-[13px] text-ink-mute">
-            {{ t('Since {0}', dateTime(p.in_hospital.admitted_datetime)) }} · {{ t('{0} day(s)', p.in_hospital.days) }}
-            <template v-if="p.in_hospital.expected_discharge"> · {{ t('Expected to leave {0}', date(p.in_hospital.expected_discharge)) }}</template>
-          </div>
-          <p v-if="p.in_hospital.note" class="mt-1.5 text-[13px] text-ink-soft">{{ p.in_hospital.note }}</p>
-        </div>
-        <Btn variant="primary" icon="lucide-door-open" :label="t('Discharge')" @click="discharging = true" />
-      </div>
+      <!-- in hospital now: one line that leads to the hospital space of the file -->
+      <button v-if="p.in_hospital && tab !== 'hospital'" type="button" class="mb-4 flex w-full items-center gap-2.5 rounded-[12px] bg-info-soft px-4 py-2.5 text-left text-[13px] text-info transition hover:opacity-80" @click="tab = 'hospital'">
+        <span class="lucide-bed-single size-4 shrink-0" />
+        <span class="min-w-0 flex-1"><b>{{ placeOf(p.in_hospital) || t('In hospital') }}</b> · {{ t('Since {0}', dateTime(p.in_hospital.admitted_datetime)) }}</span>
+        <span class="shrink-0 font-medium">{{ t('See the stay') }} →</span>
+      </button>
 
       <!-- care that was asked and is not done yet -->
       <div v-if="p.treatments_requested.length" class="mb-4 space-y-2">
@@ -93,35 +84,30 @@
                 <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-apo-soft text-apo"><span class="lucide-pill size-4" /></span>
                 <div class="min-w-0 flex-1">
                   <div class="truncate text-[14.5px] font-semibold text-ink">{{ r.medicine_name }}</div>
-                  <div class="text-[12.5px] text-ink-mute">{{ dosageLabel(r.dosage) }} · {{ durationLabel(r.period) }} · {{ r.practitioner_name }}</div>
+                  <div class="text-[12.5px] text-ink-mute">{{ dosageLabel(r.dosage) }} · {{ durationLabel(r.period) }}<template v-if="r.comment"> · {{ r.comment }}</template> · {{ r.practitioner_name }}</div>
                 </div>
                 <div class="text-right"><div class="font-display text-[19px] leading-none tabular text-ink">{{ num(r.quantity) }}</div><div class="mt-1 text-[11.5px] text-ink-mute">{{ date(r.order_date) }}</div></div>
               </li>
             </ul>
           </div>
 
-          <div v-else-if="tab === 'stays'" class="surface overflow-hidden">
-            <EmptyState v-if="!stays.length" icon="lucide-bed-single" :title="t('No hospital stay')"
-              :text="t('A doctor keeps a patient in hospital from a finished consultation.')" />
+          <div v-else-if="tab === 'lab'" class="surface overflow-hidden">
+            <EmptyState v-if="!labTests.length" icon="lucide-flask-conical" :title="t('No laboratory test yet')" :text="t('Tests a doctor asks for in a consultation appear here.')" />
             <ul v-else>
-              <li v-for="s in stays" :key="s.name" class="flex flex-wrap items-center gap-3.5 border-b border-line/70 px-5 py-3.5 last:border-0">
-                <span class="flex size-9 shrink-0 items-center justify-center rounded-full" :class="s.in_hospital ? 'bg-info-soft text-info' : 'bg-paper-deep text-ink-mute'">
-                  <span class="lucide-bed-single size-4" /></span>
-                <div class="min-w-0 flex-1">
-                  <div class="text-[14px] font-semibold text-ink">{{ dateTime(s.admitted_datetime) }} → {{ s.discharge_datetime ? dateTime(s.discharge_datetime) : t('still in hospital') }}</div>
-                  <div class="mt-0.5 text-[12.5px] text-ink-mute">{{ [s.ward, s.bed, s.practitioner_name].filter(Boolean).join(' · ') }}</div>
-                  <p v-if="s.note" class="mt-1 break-words text-[12.5px] text-ink-soft">{{ t('Instructions for the team') }}: {{ s.note }}</p>
-                  <p v-if="s.discharge_note" class="mt-1 break-words text-[12.5px] text-ink-soft">{{ t('Discharge note') }}: {{ s.discharge_note }}</p>
-                </div>
-                <div class="text-right">
-                  <div class="font-display text-[20px] leading-none tabular text-ink">{{ s.days }}</div>
-                  <div class="mt-0.5 text-[11px] text-ink-mute">{{ t('day(s)') }}</div>
-                </div>
-                <RouterLink v-if="s.consultation" :to="{ name: 'consultation', params: { name: s.consultation } }"
-                  class="text-[12.5px] font-medium text-ink-mute hover:text-ink">{{ t('Consultation') }} →</RouterLink>
+              <li v-for="r in labTests" :key="r.name" class="border-b border-line/70 last:border-0">
+                <RouterLink :to="{ name: 'consultation', params: { name: r.order_group } }" class="flex items-center gap-3.5 px-5 py-3.5 transition hover:bg-paper/60">
+                  <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-info-soft text-info"><span class="lucide-flask-conical size-4" /></span>
+                  <span class="min-w-0 flex-1">
+                    <span class="block break-words text-[14.5px] font-semibold text-ink">{{ t(r.test) }}</span>
+                    <span class="block break-words text-[12.5px] text-ink-mute">{{ [r.note, r.practitioner_name].filter(Boolean).join(' · ') }}</span>
+                  </span>
+                  <span class="shrink-0 text-[12px] text-ink-mute tabular">{{ date(r.order_date) }}</span>
+                </RouterLink>
               </li>
             </ul>
           </div>
+
+          <HospitalStays v-else-if="tab === 'hospital'" :key="p.name" :p="p" />
 
           <div v-else-if="tab === 'vitals'" class="surface overflow-x-auto">
             <EmptyState v-if="!p.vitals.length" icon="lucide-activity" :title="t('No vital signs yet')" :text="t('They are recorded during a consultation.')" />
@@ -161,7 +147,6 @@
           </div>
         </aside>
       </div>
-      <DischargeDialog v-model:open="discharging" :stay="p.in_hospital" :pending="p.treatments_requested" />
     </template>
   </div>
 </template>
@@ -172,64 +157,49 @@ import PendingChanges from '@/components/PendingChanges.vue'
 import { pendingForPatient } from '@/offline/pending'
 import { net } from '@/api'
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ProcedureCard from '@/components/ProcedureCard.vue'
 import ConsultationCard from '@/components/ConsultationCard.vue'
-import DischargeDialog from '@/components/DischargeDialog.vue'
+import HospitalStays from '@/components/HospitalStays.vue'
 import InHospitalTag from '@/components/InHospitalTag.vue'
 import { get } from '@/api'
 import { t } from '@/i18n'
 import { date, dateTime, num } from '@/format'
-import { ageLabel, blood, dosageLabel, durationLabel, usedLine } from '@/care'
+import { ageLabel, blood, dosageLabel, durationLabel } from '@/care'
+import { careEvents, placeOf, sorted, stayEvents } from '@/events'
 import { ui, H, openPatient, openProcedure } from '@/ui'
 
 const props = defineProps({ name: String })
 const waitingHere = computed(() => pendingForPatient(net.outbox, props.name))
+const route = useRoute()
 const router = useRouter()
 const p = ref(null)
-const tab = ref('timeline')
+const tab = ref(route.query.tab === 'hospital' ? 'hospital' : 'timeline')
 const chips = computed(() => [p.value.sex && t(p.value.sex), ageLabel(p.value.age), blood(p.value.blood_group)].filter(Boolean))
 const treatments = computed(() => p.value.procedures.filter((x) => x.state !== 'cancelled'))
 const tabs = computed(() => [
   { value: 'timeline', label: 'Timeline', count: null },
+  { value: 'hospital', label: 'Hospital', count: stays.value.length },
   { value: 'consultations', label: 'Consultations', count: p.value.consultations.length },
   { value: 'treatments', label: 'Treatments', count: treatments.value.length },
   { value: 'prescriptions', label: 'Prescriptions', count: p.value.prescriptions.length },
+  { value: 'lab', label: 'Laboratory tests', count: labTests.value.length },
   { value: 'vitals', label: 'Vital signs', count: p.value.vitals.length },
-  { value: 'stays', label: 'Hospital stays', count: stays.value.length },
 ])
 // a patient made on this device has no stays yet (they come from the server only)
 const stays = computed(() => p.value.stays || [])
-const discharging = ref(false)
+// a file kept on the device by an older version of the app has none
+const labTests = computed(() => p.value.lab_tests || [])
 const lastVitals = computed(() => {
   const v = p.value.vitals[0]
   return [{ label: 'Temperature', value: v.temperature, unit: '°C' }, { label: 'Pulse', value: v.pulse, unit: '/min' }, { label: 'Blood pressure', value: v.bp, unit: 'mmHg' },
     { label: 'Weight', value: v.weight, unit: 'kg' }].filter((x) => x.value)
 })
-const timeline = computed(() => {
-  const x = p.value
-  const out = [
-    ...x.consultations.map((c) => ({ key: `c${c.name}`, date: c.encounter_date, icon: 'lucide-notebook-pen', tone: 'bg-info-soft text-info', to: { name: 'consultation', params: { name: c.name } },
-      title: `${t('Consultation')} · ${c.state === 'draft' ? t('Draft') : (c.diagnoses[0] || c.symptoms[0] || '')}`.replace(/ · $/, ''), sub: c.practitioner_name, time: c.time })),
-    ...x.procedures.map((r) => ({ key: `p${r.name}`, date: r.start_date, icon: r.state === 'cancelled' ? 'lucide-undo-2' : 'lucide-stethoscope', tone: r.state === 'cancelled' ? 'bg-paper-deep text-ink-mute' : 'bg-apo-soft text-apo',
-      struck: r.state === 'cancelled', title: `${t('Treatment')} · ${r.procedure_template}`, sub: r.state === 'cancelled' ? t('Cancelled') : (usedLine(r.items) || r.by) })),
-    ...x.prescriptions.map((r) => ({ key: `m${r.name}`, date: r.order_date, icon: 'lucide-pill', tone: 'bg-apo-soft text-apo', title: `${t('Prescription')} · ${r.medicine_name}`,
-      sub: `${dosageLabel(r.dosage)} · ${durationLabel(r.period)} · ${num(r.quantity)}` })),
-    ...x.vitals.map((v) => ({ key: `v${v.name}`, date: v.signs_date, icon: 'lucide-activity', tone: 'bg-warn-soft text-warn', title: t('Vital signs'), time: String(v.signs_time || '').slice(0, 5),
-      sub: [v.temperature && `${v.temperature} °C`, v.pulse && `${v.pulse}/min`, v.bp && `${v.bp} mmHg`, v.weight && `${v.weight} kg`].filter(Boolean).join(' · ') })),
-    ...stays.value.filter((s) => s.admitted_datetime).flatMap((s) => [
-      { key: `a${s.name}`, date: s.admitted_datetime.slice(0, 10), time: s.admitted_datetime.slice(11, 16), icon: 'lucide-bed-single', tone: 'bg-info-soft text-info',
-        title: t('Admitted to hospital'), sub: [s.ward, s.bed, s.practitioner_name].filter(Boolean).join(' · ') },
-      ...(s.discharge_datetime ? [{ key: `d${s.name}`, date: s.discharge_datetime.slice(0, 10), time: s.discharge_datetime.slice(11, 16), icon: 'lucide-door-open',
-        tone: 'bg-paper-deep text-ink-soft', title: t('Left hospital'), sub: t('{0} day(s)', s.days) }] : []),
-    ]),
-  ]
-  return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`))
-})
+const timeline = computed(() => sorted([...careEvents(p.value), ...stays.value.flatMap(stayEvents)]))
 
 async function load() {
   try {

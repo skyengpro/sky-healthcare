@@ -14,7 +14,7 @@ Everything here is stored in the site's own database. Configuring, or later chan
 |---|---|
 | `Clinic Staff` | Patients, consultations, treatments, medicines, stock, stock requests and reports of their own center |
 | `Clinic Admin` | Same, and approves or rejects the requests of their center and deletes categories |
-| `Health Network Admin` | The admin space only: health centers, their wards and beds, and the people who work in them. No patients, stock or requests |
+| `Health Network Admin` | The admin space only: health centers, their wards and beds, the people who work in them, and a read-only list of every center's patients (name, sex, age, phone, registration date). No patient files, stock or requests |
 
 None of these roles has Desk access or permissions on documents. A network administrator cannot also hold a center role. Network administrators are created by a System Manager in the Desk (role `Health Network Admin`), or with `"role": "network"` in the site setup file. The app API checks the role and then writes as Administrator. The real user is recorded as owner, last editor and in the change history. Direct database updates made by ERPNext, such as batch quantities, stay under Administrator.
 
@@ -62,9 +62,10 @@ Desk forms fill in the practitioner from the signed-in user, which the removed p
 A site holds one or more health centers (DocType `Health Center`). Each center has its own medical store (warehouse) and its own staff. The medicine catalogue and the treatment types are shared by every center; stock, batches, minimum levels, movements, requests, patients and their records belong to one center.
 
 - **Where a record belongs.** Patients, consultations, vital signs, treatments, prescriptions, requested treatments, admissions, stock entries and medical requests have a `Health Center` field, set when they are created: from the user's center, from the patient, or from the warehouse. It never changes afterwards.
-- **Isolation.** Every call of the app reads and writes the user's own center only. A record of another center answers "not found". Desk users with ERPNext or Healthcare roles are not restricted by center.
+- **Isolation.** Every call of the app reads and writes the user's own center only. A record of another center answers "not found". The one exception is the patient list of the network administrator, which holds no medical information. Desk users with ERPNext or Healthcare roles are not restricted by center.
 - **Batches.** ERPNext's `Batch.batch_qty` adds up every warehouse, so the app counts batch stock per store from the stock ledger, as ERPNext's own batch selection does.
 - **Staff.** Each person works in one center at a time. Only a network administrator moves them. Every move is kept in `Health Center Assignment` (from, to, who moved them); what they recorded stays in the center where they recorded it.
+- **Region, town and responsible.** Required when a center is created, in the app or in the Desk, and they cannot be emptied afterwards. The responsible is a name, not a user account. The first center, and centers given only by name in the setup file, are created without them: the admin space asks for them the next time the center is edited.
 - **First center.** The first migration with centers creates one named after the default company, on the existing `Medical Store`, assigns every app user to it and sets the center of every existing record. It runs only while the site has no center.
 - **Automatic reorder.** ERPNext makes one request per company. A request that holds the stores of several centers is split into one request per center.
 - **Wards and beds.** The network administrator adds the wards of a center and their beds. They are Healthcare Service Units: one group per center under the company's `All Healthcare Service Units`, a group per ward, and one unit per bed of type `Inpatient Bed`. A unit is named after its label and its parent (for example `Bed 1 - Ward A - Main Center - MC`). An occupied bed cannot be renamed or removed, and a bed a patient has used stays in the records.
@@ -74,13 +75,39 @@ A center is closed (disabled), never deleted. The staff of a closed center canno
 
 ## Hospital stays
 
-A doctor keeps a patient in hospital from a finished consultation. The app uses Frappe Health's Inpatient Record:
+A patient is admitted and discharged in the **Hospital** tab of their file. An admission starts from a finished consultation (**Keep in hospital** in a consultation opens that tab with the consultation chosen). The app uses Frappe Health's Inpatient Record:
 
 1. `create_inpatient_record` makes the stay from the consultation (the admission encounter), with its symptoms, diagnosis and orders.
 2. `admit` puts the patient in a free bed of the user's center, at the admission time given (not in the future, not before the consultation). The bed becomes Occupied.
 3. `discharge` ends the stay at the time it is recorded and frees the bed.
 
+Under each stay the tab lists, day by day, the consultations, treatments, prescriptions and vital signs given between the admission and the discharge, and the consultation that led to it. This is worked out from the dates in the patient file (`frontend/src/stay.js`), so an entry sent late is still in the right stay. The file holds the latest 100 consultations, treatments and prescriptions and 50 vital signs; the tab says so when an old stay may be incomplete.
+
+The dashboard of the center lists who is in hospital with their ward and bed, the free beds, and the last patients who left with the date. The patient list filters patients in hospital and outpatients (everyone else). The network administrator sees how many beds are taken in each center, never by whom.
+
 The number of days is counted in calendar days from the admission date to the discharge date (or today), with one day at least. Admission and discharge need a connection.
+
+## Medicines and consumables
+
+Both are ERPNext Items in the medical store, and the category (item group) tells them apart: a group under `Medicine`, or a group under `Medical Consumable`. ERPNext's own `Consumable` group is not used, because it cannot hold categories.
+
+| | Medicine | Consumable |
+|---|---|---|
+| Batch per delivery | Yes | Yes |
+| Expiry date | Required | Optional. Batches with a date are given out first |
+| Treatments, treatment types, medical requests, stock out, reports | Yes | Yes |
+| Prescription, and Medication in Frappe Health | Yes | No |
+
+An item keeps its kind: it can change category only within it.
+
+## Laboratory tests
+
+In a consultation a doctor can ask for laboratory tests, each with an instruction (for example "fasting"). They are separate from treatments and use nothing from the stock.
+
+- **The list.** Each test is a Lab Test Template of Frappe Health, shared by every center. The install and each migration add the missing tests of a starting list (malaria, blood count, glucose, urinalysis and others). A name typed in a consultation that is not in the list joins it, for every center.
+- **Adding and deleting.** The **Laboratory tests** page, under Care, lists them. Any staff member can add one; only a `Clinic Admin` can delete one. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
+- **The order.** Finishing the consultation creates one Service Request per test. They are listed in the **Laboratory tests** tab of the patient file. After that they cannot be changed in the app.
+- **Results** are not recorded in the app.
 
 ## Custom fields
 
@@ -90,19 +117,20 @@ The app adds fields to User, Item, Stock Entry, Material Request, Patient, Patie
 
 The install creates one user with the `Clinic Admin` role, so someone can sign in to the app straight away.
 
-| Email | Password |
-|---|---|
-| `clinic.admin@gmail.com` | `clinicadmin123` |
+- **Email:** `clinic.admin@gmail.com`
+- **Password:** random, different on every site. The install prints it once in the terminal; note it then, because only its hash is stored.
+
+If the password was not noted, set a new one: `bench --site <site> set-password clinic.admin@gmail.com`.
 
 If a user with this email already exists, the install leaves it unchanged, including its roles and password. A migration never creates this user, so it does not come back after being deleted. A site where the app is already installed does not get it; to add it there, run `bench --site <site> execute sky_healthcare.setup.install.create_default_admin`.
 
-The password is the same on every site and ignores the site's password policy. Change it after the first sign-in.
+**Sites installed before this change** got the same published password, `clinicadmin123`. An update does not change it. Run the `set-password` command above with `--logout-all-sessions` on each of them, or disable the user.
 
 ## Created when missing
 
 Local changes to these are kept.
 
-- Item groups under `Medicine`, the `Clinical Procedures` item group and the units of measure
+- Item groups under `Medicine` and `Medical Consumable`, the `Clinical Procedures` item group and the units of measure
 - The `Medical Store` warehouse, on first install only, and the store of each new center
 - The medical stock account, when the chart has no stock account (see [Stock accounts](#stock-accounts))
 - A Medication for each medicine and a Healthcare Practitioner for each app user

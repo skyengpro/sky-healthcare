@@ -20,10 +20,11 @@
             </span>
           </div>
           <div class="mt-4 font-display text-[21px] leading-tight text-ink">{{ c.center_name }}</div>
-          <div class="mt-1 truncate text-[13px] text-ink-mute">{{ c.phone || c.company }}</div>
+          <div class="mt-1 truncate text-[13px] text-ink-mute">{{ [c.town, c.region].filter(Boolean).join(', ') || c.phone || c.company }}</div>
+          <div v-if="c.responsible" class="mb-4 mt-1 truncate text-[13px] text-ink-mute">{{ t('Responsible: {0}', c.responsible) }}</div>
           <div class="mt-auto flex gap-5 border-t border-line pt-4 text-[13px] text-ink-soft">
             <span class="flex items-center gap-1.5"><span class="lucide-users-round size-3.5 text-ink-mute" />{{ t('{0} staff', c.staff) }}</span>
-            <span class="flex items-center gap-1.5"><span class="lucide-bed-single size-3.5 text-ink-mute" />{{ t('{0} beds', c.beds) }}</span>
+            <span class="flex items-center gap-1.5"><span class="lucide-bed-single size-3.5 text-ink-mute" />{{ c.beds_taken ? t('{0} of {1} beds taken', c.beds_taken, c.beds) : t('{0} beds', c.beds) }}</span>
           </div>
         </RouterLink>
       </li>

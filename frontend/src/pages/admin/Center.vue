@@ -1,8 +1,9 @@
 <template>
   <div>
     <PageHeader :back="{ name: 'admin' }" :back-label="t('Health centers')" :title="center?.center_name || name"
-      :subtitle="center ? [center.phone, center.address].filter(Boolean).join(' · ') || center.company : ''">
+      :subtitle="center ? [center.town, center.region, center.phone, center.address].filter(Boolean).join(' · ') || center.company : ''">
       <template #meta>
+        <p v-if="center?.responsible" class="mt-1.5 text-[14px] text-ink-soft">{{ t('Responsible: {0}', center.responsible) }}</p>
         <span v-if="center && !center.enabled" class="mt-3 inline-block rounded-full bg-alert-soft px-2.5 py-1 text-[11.5px] font-semibold text-alert">{{ t('Closed') }}</span>
       </template>
       <template #actions>
@@ -11,7 +12,7 @@
       </template>
     </PageHeader>
 
-    <div class="grid gap-6 xl:grid-cols-[1fr_420px]">
+    <div class="space-y-6">
       <section>
         <h2 class="mb-3 flex items-baseline gap-2 text-[15px] font-semibold text-ink">
           {{ t('Staff') }} <span v-if="staff" class="font-label text-[12px] text-ink-mute tabular">{{ staff.length }}</span>

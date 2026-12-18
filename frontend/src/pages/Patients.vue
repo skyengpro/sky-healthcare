@@ -13,18 +13,18 @@
         class="h-11 w-full rounded-full border border-line bg-card pl-11 pr-4 text-[14px] text-ink shadow-card outline-none transition placeholder:text-ink-faint focus:border-apo-mid focus:ring-4 focus:ring-apo/10" />
     </label>
 
-    <div v-if="hospitalCount" class="mb-4 flex gap-1.5">
-      <button v-for="x in [{ value: false, label: t('All patients') }, { value: true, label: t('In hospital') + ' · ' + hospitalCount }]" :key="String(x.value)"
+    <div v-if="rows?.length" class="mb-4 flex flex-wrap gap-1.5">
+      <button v-for="x in filters" :key="x.value" :aria-pressed="stay === x.value"
         class="rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition"
-        :class="onlyInHospital === x.value ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card text-ink-soft hover:border-line-strong hover:text-ink'"
-        @click="onlyInHospital = x.value">{{ x.label }}</button>
+        :class="stay === x.value ? 'border-ink bg-ink text-on-ink' : 'border-line bg-card text-ink-soft hover:border-line-strong hover:text-ink'"
+        @click="stay = x.value">{{ x.label }}</button>
     </div>
 
     <div v-if="!rows" class="surface divide-y divide-line"><div v-for="i in 5" :key="i" class="h-[68px] animate-pulse" /></div>
     <div v-else-if="!filtered.length" class="surface">
-      <EmptyState icon="lucide-users-round" :title="search ? t('No patient matches') : t('No patients yet')"
-        :text="search ? t('Try another name or phone number.') : t('Register a patient to record the care they receive.')">
-        <Btn v-if="!search" variant="primary" icon="lucide-user-round-plus" :label="t('New patient')" @click="openPatient()" />
+      <EmptyState icon="lucide-users-round" :title="search ? t('No patient matches') : stay === 'in' ? t('Nobody is in hospital') : t('No patients yet')"
+        :text="search ? t('Try another name or phone number.') : stay === 'in' ? t('To admit a patient, open their file, then the Hospital tab.') : t('Register a patient to record the care they receive.')">
+        <Btn v-if="!search && !stay" variant="primary" icon="lucide-user-round-plus" :label="t('New patient')" @click="openPatient()" />
       </EmptyState>
     </div>
     <template v-else>
@@ -89,7 +89,7 @@
 import PendingTag from '@/components/PendingTag.vue'
 import InHospitalTag from '@/components/InHospitalTag.vue'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { toast } from 'frappe-ui'
 import Btn from '@/components/Btn.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -106,12 +106,18 @@ import { ui, H, openPatient, openProcedure } from '@/ui'
 const router = useRouter()
 const rows = ref(null)
 const search = ref('')
-const onlyInHospital = ref(false)
+// '' everyone, 'in' in hospital now, 'out' outpatients (everyone else)
+const stay = ref(useRoute().query.stay === 'in' ? 'in' : '')
 const inHospital = (p) => ['Admission Scheduled', 'Admitted', 'Discharge Scheduled'].includes(p.inpatient_status)
 const hospitalCount = computed(() => (rows.value || []).filter(inHospital).length)
+const filters = computed(() => [
+  { value: '', label: t('All patients') },
+  { value: 'in', label: `${t('In hospital')} · ${hospitalCount.value}` },
+  { value: 'out', label: `${t('Outpatients')} · ${rows.value.length - hospitalCount.value}` },
+])
 const filtered = computed(() => {
   const q = search.value.trim().toLowerCase()
-  return (rows.value || []).filter((p) => !(onlyInHospital.value && hospitalCount.value) || inHospital(p)).filter((p) => !q || p.patient_name.toLowerCase().includes(q) || (p.mobile || '').replace(/\s/g, '').includes(q.replace(/\s/g, '')))
+  return (rows.value || []).filter((p) => !stay.value || inHospital(p) === (stay.value === 'in')).filter((p) => !q || p.patient_name.toLowerCase().includes(q) || (p.mobile || '').replace(/\s/g, '').includes(q.replace(/\s/g, '')))
 })
 const paged = usePaged(filtered, 12)
 const open = (p) => router.push({ name: 'patient', params: { name: p.name } })

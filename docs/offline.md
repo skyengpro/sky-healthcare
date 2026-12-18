@@ -15,7 +15,7 @@ Healthcare Management keeps working when the connection is lost and sends what w
 - **The pill next to the language switch** counts the changes still waiting. Open it to see them. A refused change shows the reason,
   with **Try again** and **Discard**.
 - **Needs a connection:** changing a password, approving or rejecting a request, deleting a medicine or a category, admitting a
-  patient to hospital or discharging them. The network admin space (centers, staff, wards and beds) works online only.
+  patient to hospital or discharging them. The network admin space (centers, staff, patient list, wards and beds) works online only.
 - **Do not clear the browser's site data** while changes wait: they live on the device until they are sent. Logging out asks first.
 - **Open the app online once** on each device, and again after a long time, so the data kept on it is recent.
 
@@ -80,7 +80,7 @@ Rules worth knowing:
 - A consultation or treatment made offline cannot be edited in every way: edit, finish, complete, cancel and discard work; other changes
   wait until it is sent.
 - Two people changing the same record offline is not merged: the later change that reaches the server wins.
-- **Data on the device.** The copy kept for offline use (patient files, allergies, the session's CSRF token) is stored unencrypted in
+- **Data on the device.** The patient list of the network admin space is never kept on the device. The copy kept for offline use (patient files, allergies, the session's CSRF token) is stored unencrypted in
   IndexedDB, and the app opens offline without a new sign-in. Logging out clears it. Whether this is acceptable (shared or lost
   devices, health-data rules) is a product and legal decision, not a code one; options are encrypting with a key from a PIN, or
   limiting what is kept.

@@ -12,6 +12,9 @@ const short = (m) => String(m || '').split('.').pop()
 
 export const pendingOf = (outbox, ...methods) => live(outbox).filter((i) => methods.includes(short(i.method)))
 
+/** Doctor's requests with a treatment recorded here and still waiting: they must not be recorded a second time. */
+const answered = (items) => new Set(items.filter((i) => short(i.method) === 'record_procedure').map((i) => i.data.service_request).filter(Boolean))
+
 /** Stock change per medicine (by code and by name) made by the waiting changes. */
 function stockDeltas(items) {
   const d = {}
@@ -38,7 +41,7 @@ function medicineRow(i, code) {
   const d = i.data
   return withStatus({
     code, name: d.name, category: d.category, form: d.form || '', strength: d.strength || '', location: d.location || '',
-    unit: d.unit, description: '', stock: num(d.qty), minimum: num(d.minimum), nearest_expiry: d.expiry || null,
+    kind: d.kind || 'medicine', needs_expiry: d.kind !== 'consumable', unit: d.unit, description: '', stock: num(d.qty), minimum: num(d.minimum), nearest_expiry: d.expiry || null,
     expired_qty: 0, expiring_qty: 0, has_expired: false, is_expiring: false, pending: true,
   })
 }
@@ -94,7 +97,7 @@ function consultationRow(i, name, old = {}) {
     encounter_date: old.encounter_date || d.date || localDate(i.at), time: old.time || localTime(i.at),
     encounter_comment: d.notes || '', docstatus: done, state: done ? 'done' : 'draft',
     symptoms: d.symptoms || [], diagnoses: d.diagnoses || [],
-    prescription_count: (d.prescriptions || []).length, treatment_count: (d.treatments || []).length, pending: true,
+    prescription_count: (d.prescriptions || []).length, treatment_count: (d.treatments || []).length, lab_test_count: (d.lab_tests || []).length, pending: true,
   }
 }
 
@@ -110,6 +113,7 @@ function consultationDetail(i, name, old = {}) {
     ...row,
     prescriptions: (d.prescriptions || []).map((p) => ({ medicine: p.medicine, medicine_name: p.medicine_name || p.medicine, dosage: p.dosage, period: p.period, comment: p.comment || '', quantity: null, request_status: null })),
     treatments: (d.treatments || []).map((t) => ({ template: t, service_request: null, status: null, done: false })),
+    lab_tests: (d.lab_tests || []).map((x) => ({ test: x.test, note: x.note || '' })),
     vitals: Object.values(d.vitals || {}).some(Boolean) ? vitalsOf(d.vitals) : null,
   }
 }
@@ -202,8 +206,8 @@ export function overlay(method, params, data, outbox) {
       const created = items.find((i) => short(i.method) === 'save_patient' && !i.data.name && i.localId === name)
       const edit = items.filter((i) => short(i.method) === 'save_patient' && i.data.name === name).pop()
       if (!data && !created) return data
-      let p = data ? { ...data } : { ...patientRow(created, name), procedures: [], consultations: [], prescriptions: [], treatments_requested: [], vitals: [] }
-      if (edit) Object.assign(p, { ...patientRow(edit, name), procedures: p.procedures, consultations: p.consultations, prescriptions: p.prescriptions, treatments_requested: p.treatments_requested, vitals: p.vitals, creation: p.creation })
+      let p = data ? { ...data } : { ...patientRow(created, name), procedures: [], consultations: [], prescriptions: [], treatments_requested: [], lab_tests: [], vitals: [] }
+      if (edit) Object.assign(p, { ...patientRow(edit, name), procedures: p.procedures, consultations: p.consultations, prescriptions: p.prescriptions, treatments_requested: p.treatments_requested, lab_tests: p.lab_tests, vitals: p.vitals, creation: p.creation })
       const saves = items.filter((i) => short(i.method) === 'save_consultation')
       const fixes = items.filter((i) => short(i.method) === 'update_consultation')
       p.consultations = [
@@ -217,6 +221,8 @@ export function overlay(method, params, data, outbox) {
       ]
       const recorded = items.filter((i) => short(i.method) === 'record_procedure' && i.data.patient === name)
       p.procedures = [...recorded.map((i) => procedureRow(i, i.localId || i.id, p.patient_name)).reverse(), ...(p.procedures || [])]
+      const requests = answered(items)
+      p.treatments_requested = (p.treatments_requested || []).filter((r) => !requests.has(r.name))
       const moved = items.filter((i) => ['complete_procedure', 'cancel_procedure'].includes(short(i.method)))
       if (moved.length && p.procedures) {
         p.procedures = p.procedures.map((r) => {
@@ -234,7 +240,9 @@ export function overlay(method, params, data, outbox) {
       if (created) return consultationDetail(created, name)
       const e = saves.filter((x) => x.data.name === name).pop()
       const f = items.filter((x) => short(x.method) === 'update_consultation' && x.data.name === name).pop()
+      const requests = answered(items)
       let c = data
+      if (requests.size) c = { ...c, treatments: (c.treatments || []).map((x) => (requests.has(x.service_request) ? { ...x, done: true } : x)) }
       if (e) c = consultationDetail(e, name, data)
       if (f) c = { ...c, practitioner: f.data.practitioner || c.practitioner, encounter_comment: f.data.notes || '', symptoms: f.data.symptoms || [], diagnoses: f.data.diagnoses || [], pending: true }
       return c
@@ -253,10 +261,14 @@ export function overlay(method, params, data, outbox) {
       return { ...data, counts: { ...data.counts, units: Math.max(0, num(data.counts.units) + units), medicines: num(data.counts.medicines) + fresh, pending: num(data.counts.pending) + asks }, pending_changes: items.length }
     }
     case 'boot': {
-      const made = items.filter((i) => short(i.method) === 'add_category').map((i) => i.data.name)
+      const made = items.filter((i) => short(i.method) === 'add_category')
       if (!data?.options || !made.length) return data
-      const categories = [...new Set([...(data.options.categories || []), ...made])].sort((a, b) => a.localeCompare(b))
-      return { ...data, options: { ...data.options, categories } }
+      const options = { ...data.options }
+      for (const i of made) {
+        const key = i.data.kind === 'consumable' ? 'consumable_categories' : 'categories'
+        options[key] = [...new Set([...(options[key] || []), i.data.name])].sort((a, b) => a.localeCompare(b))
+      }
+      return { ...data, options }
     }
     case 'procedure_templates': {
       if (!Array.isArray(data)) return data
@@ -267,6 +279,16 @@ export function overlay(method, params, data, outbox) {
       })
       rows = [...rows, ...edits.filter((i) => !i.data.name).map((i) => templateRow(i, i.localId))]
       return params.include_disabled && Number(params.include_disabled) ? rows : rows.filter((r) => !r.disabled)
+    }
+    case 'lab_tests': {
+      if (!Array.isArray(data)) return data
+      let rows = data
+      for (const i of items) {
+        const same = (r) => r.name.toLowerCase() === String(i.data.name).trim().toLowerCase()
+        if (short(i.method) === 'delete_lab_test') rows = rows.filter((r) => !same(r))
+        else if (short(i.method) === 'add_lab_test' && !rows.some(same)) rows = [...rows, { name: i.data.name, used: 0, pending: true }]
+      }
+      return rows
     }
     case 'requests': {
       if (!Array.isArray(data)) return data

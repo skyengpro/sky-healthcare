@@ -1,8 +1,10 @@
+import secrets
+
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 ROLES = ["Clinic Staff", "Clinic Admin", "Health Network Admin"]
-DEFAULT_ADMIN = {"email": "clinic.admin@gmail.com", "password": "clinicadmin123"}
+DEFAULT_ADMIN = "clinic.admin@gmail.com"
 # Site-wide. Re-applied at each migration; docs/default_install_configuration.md explains each one.
 STOCK_SETTINGS = {
 	"enable_serial_and_batch_no_for_item": 1,
@@ -32,7 +34,30 @@ CATEGORIES = [
 	"Respiratory",
 	"Other Medicine",
 ]
-UOMS = ["Tablet", "Capsule", "Bottle", "Vial", "Sachet", "Box", "Tube", "Ampoule", "Strip", "Pack"]
+# Not "Consumable": ERPNext ships a group of that name that cannot hold categories.
+CONSUMABLE_CATEGORIES = [
+	"Gloves and Protection",
+	"Dressings and Bandages",
+	"Syringes and Needles",
+	"Infusion and Catheters",
+	"Tests and Laboratory",
+	"Cleaning and Disinfection",
+	"Other Consumable",
+]
+UOMS = [
+	"Tablet",
+	"Capsule",
+	"Bottle",
+	"Vial",
+	"Sachet",
+	"Box",
+	"Tube",
+	"Ampoule",
+	"Strip",
+	"Pack",
+	"Pair",
+	"Roll",
+]
 FORMS = (
 	"Tablet\nCapsule\nSyrup\nInjection\nCream / Ointment\nDrops\nInhaler\nPowder / Sachet\nSuppository\nOther"
 )
@@ -318,6 +343,7 @@ def setup_health():
 		sync_all_medications,
 		sync_all_practitioners,
 	)
+	from sky_healthcare.lab import create_tests
 
 	if not has_health():
 		return
@@ -331,6 +357,7 @@ def setup_health():
 			is_group=0,
 		)
 		sync_all_medications()
+		create_tests()
 		configure_appointment_type()
 		sync_all_practitioners()
 	open_all_practitioner_records()
@@ -389,14 +416,22 @@ def create_roles():
 			frappe.db.set_value("Role", role, "desk_access", 0)
 
 
+def random_password():
+	# letters, digits and a symbol, so it passes Frappe's password strength check
+	return secrets.token_urlsafe(10) + "-7a"
+
+
 def create_default_admin():
-	"""The first clinic administrator. An existing user with this email is left as it is."""
-	if frappe.db.exists("User", DEFAULT_ADMIN["email"]):
+	"""The first clinic administrator. An existing user with this email is left as it is.
+
+	The password is made for this site and printed once: only its hash is stored.
+	"""
+	if frappe.db.exists("User", DEFAULT_ADMIN):
 		return
 	user = frappe.get_doc(
 		{
 			"doctype": "User",
-			"email": DEFAULT_ADMIN["email"],
+			"email": DEFAULT_ADMIN,
 			"first_name": "Clinic",
 			"last_name": "Admin",
 			"send_welcome_email": 0,
@@ -404,11 +439,16 @@ def create_default_admin():
 			"roles": [{"role": "Clinic Admin"}],
 		}
 	)
-	user.new_password = DEFAULT_ADMIN["password"]
+	password = random_password()
+	user.new_password = password
 	# a site's password policy must not stop the install
 	user.flags.ignore_password_policy = True
 	user.flags.ignore_permissions = True
 	user.insert()
+	print(
+		"\nHealthcare Management: first administrator (the password is shown once, keep it safe)\n"
+		f"    {DEFAULT_ADMIN}    {password}\n"
+	)
 
 
 def _insert_if_missing(doctype, name, **fields):
@@ -417,11 +457,15 @@ def _insert_if_missing(doctype, name, **fields):
 
 
 def create_catalogue():
-	_insert_if_missing(
-		"Item Group", "Medicine", item_group_name="Medicine", parent_item_group="All Item Groups", is_group=1
-	)
-	for c in CATEGORIES:
-		_insert_if_missing("Item Group", c, item_group_name=c, parent_item_group="Medicine", is_group=0)
+	from sky_healthcare.api import KINDS
+
+	for kind, categories in (("medicine", CATEGORIES), ("consumable", CONSUMABLE_CATEGORIES)):
+		root = KINDS[kind]
+		_insert_if_missing(
+			"Item Group", root, item_group_name=root, parent_item_group="All Item Groups", is_group=1
+		)
+		for c in categories:
+			_insert_if_missing("Item Group", c, item_group_name=c, parent_item_group=root, is_group=0)
 	for u in UOMS:
 		_insert_if_missing("UOM", u, uom_name=u, enabled=1, must_be_whole_number=1)
 
@@ -616,7 +660,9 @@ def ensure_default_center():
 	)
 	center = frappe.get_doc(
 		{"doctype": "Health Center", "center_name": company, "company": company, "warehouse": warehouse}
-	).insert(ignore_permissions=True)
+	)
+	center.flags.details_later = True  # the network administrator fills in region, town and responsible
+	center.insert(ignore_permissions=True)
 	for user in set(
 		frappe.get_all(
 			"Has Role",
@@ -628,19 +674,18 @@ def ensure_default_center():
 			centers.assign(user, center.name, by="Administrator")
 	for doctype in CENTER_DOCTYPES:
 		if frappe.db.table_exists(doctype) and frappe.db.has_column(doctype, centers.FIELD):
-			frappe.db.sql(
-				f"update `tab{doctype}` set {centers.FIELD} = %s where ifnull({centers.FIELD}, '') = ''",
-				center.name,
+			frappe.db.set_value(
+				doctype, {centers.FIELD: ["is", "not set"]}, centers.FIELD, center.name, update_modified=False
 			)
 	frappe.db.sql(
-		f"""update `tabStock Entry` se set se.{centers.FIELD} = %(c)s
-		where ifnull(se.{centers.FIELD}, '') = '' and exists (select 1 from `tabStock Entry Detail` d
+		"""update `tabStock Entry` se set se.custom_health_center = %(c)s
+		where ifnull(se.custom_health_center, '') = '' and exists (select 1 from `tabStock Entry Detail` d
 			where d.parent = se.name and (d.s_warehouse = %(wh)s or d.t_warehouse = %(wh)s))""",
 		{"c": center.name, "wh": warehouse},
 	)
 	frappe.db.sql(
-		f"""update `tabMaterial Request` mr set mr.{centers.FIELD} = %(c)s
-		where ifnull(mr.{centers.FIELD}, '') = '' and exists (select 1 from `tabMaterial Request Item` d
+		"""update `tabMaterial Request` mr set mr.custom_health_center = %(c)s
+		where ifnull(mr.custom_health_center, '') = '' and exists (select 1 from `tabMaterial Request Item` d
 			where d.parent = mr.name and d.warehouse = %(wh)s)""",
 		{"c": center.name, "wh": warehouse},
 	)

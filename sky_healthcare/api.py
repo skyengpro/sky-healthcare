@@ -28,6 +28,7 @@ REASONS = [
 	"Expired stock",
 	"Other authorized adjustment",
 ]
+CONSUMABLE_UNITS = ["Nos", "Pair", "Box", "Pack", "Roll", "Bottle", "Tube", "Sachet"]
 URGENCY_DAYS = {"Routine": 14, "Urgent": 3, "Emergency": 0}
 
 
@@ -41,7 +42,7 @@ def _roles():
 
 
 def _require_staff():
-	"""An app user working in a center. Network administrators manage centers but never see their data."""
+	"""An app user working in a center. Network administrators use `network.py` instead."""
 	if frappe.session.user == "Guest" or not (_roles() & set(STAFF_ROLES)):
 		frappe.throw(_("You do not have access to this app."), frappe.PermissionError)
 	centers.current()
@@ -65,9 +66,50 @@ def _warehouse():
 	return centers.current().warehouse
 
 
-def _medicine_groups():
-	lft, rgt = frappe.db.get_value("Item Group", "Medicine", ["lft", "rgt"]) or (0, 0)
+# what the store holds: each kind has its own tree of categories (ERPNext item groups)
+KINDS = {"medicine": "Medicine", "consumable": "Medical Consumable"}
+
+
+def _groups(kind):
+	lft, rgt = frappe.db.get_value("Item Group", KINDS[kind], ["lft", "rgt"]) or (0, 0)
 	return frappe.get_all("Item Group", filters={"lft": [">=", lft], "rgt": ["<=", rgt]}, pluck="name")
+
+
+def _medicine_groups():
+	return _groups("medicine")
+
+
+def _limit(limit, most=1000):
+	"""How many rows a list may return: what the app asked for, within reason."""
+	return min(max(cint(limit), 0), most)
+
+
+def _kind_by_group():
+	"""{category: kind} of everything the app keeps in stock."""
+	return {group: kind for kind in KINDS for group in _groups(kind)}
+
+
+def _check_kind(kind):
+	if kind not in KINDS:
+		frappe.throw(_("Please choose medicine or consumable"))
+	return kind
+
+
+def _in_store(code):
+	"""Whether an item is a medicine or a consumable. The site holds other items too (services, office supplies)."""
+	return frappe.db.get_value("Item", code, "item_group") in _kind_by_group()
+
+
+def _product_named(name):
+	"""(code, disabled) of the product with that code or name, if there is one."""
+	groups = {"item_group": ["in", list(_kind_by_group())]}
+	for field in ("name", "item_name"):
+		if found := frappe.db.get_value("Item", {field: name, **groups}, ["name", "disabled"]):
+			return found
+
+
+def _categories(kind):
+	return [g for g in _groups(kind) if g != KINDS[kind]]
 
 
 def _user_names(users):
@@ -203,7 +245,7 @@ def boot():
 		},
 		"csrf_token": frappe.sessions.get_csrf_token(),
 	}
-	# a network administrator gets the admin space only, never a center's data
+	# a network administrator gets the admin space only, never a center's pages
 	if not (roles & set(APP_ROLES)) and roles & set(NETWORK_ROLES):
 		from sky_healthcare.network import ASSIGNABLE_ROLES
 
@@ -233,7 +275,8 @@ def boot():
 		"currency": frappe.db.get_value("Company", company, "default_currency") if company else None,
 		"site_name": _site_name(company),
 		"options": {
-			"categories": [g for g in _medicine_groups() if g != "Medicine"],
+			"categories": _categories("medicine"),
+			"consumable_categories": _categories("consumable"),
 			"forms": [
 				f for f in (frappe.get_meta("Item").get_options("custom_dosage_form") or "").split("\n") if f
 			],
@@ -260,6 +303,9 @@ def boot():
 				},
 				pluck="name",
 			),
+			"consumable_units": frappe.get_all(
+				"UOM", filters={"enabled": 1, "name": ["in", CONSUMABLE_UNITS]}, pluck="name"
+			),
 			"reasons": REASONS,
 			"urgencies": list(URGENCY_DAYS),
 			"genders": health.GENDERS,
@@ -282,8 +328,9 @@ def _site_name(company):
 
 def _medicine_rows(search=None, category=None, name=None):
 	# optional filters are passed as NULL when unused, so the query text never changes
+	kinds = _kind_by_group()
 	values = {
-		"groups": _medicine_groups() or [""],
+		"groups": list(kinds) or [""],
 		"wh": _warehouse(),
 		"today": nowdate(),
 		"soon": add_days(nowdate(), EXPIRY_WARNING_DAYS),
@@ -295,6 +342,7 @@ def _medicine_rows(search=None, category=None, name=None):
 		"""
 		select i.name as code, i.item_name as name, i.item_group as category, i.custom_dosage_form as form,
 			i.custom_strength as strength, i.custom_location as location, i.stock_uom as unit, i.description,
+			i.has_expiry_date,
 			coalesce((select sum(b.actual_qty) from `tabBin` b where b.item_code = i.name and b.warehouse = %(wh)s), 0) as stock,
 			coalesce((select max(r.warehouse_reorder_level) from `tabItem Reorder` r
 				where r.parent = i.name and r.parenttype = 'Item' and r.warehouse = %(wh)s), 0) as minimum
@@ -314,6 +362,8 @@ def _medicine_rows(search=None, category=None, name=None):
 	for b in _batches(name):
 		by_item.setdefault(b.item, []).append(b)
 	for r in rows:
+		r.kind = kinds[r.category]
+		r.needs_expiry = _needs_expiry(r.kind, r.pop("has_expiry_date"))
 		batches = [b for b in by_item.get(r.code, []) if b.expiry_date]
 		valid = [b for b in batches if getdate(b.expiry_date) >= today]
 		r.nearest_expiry = min((b.expiry_date for b in valid), default=None)
@@ -322,8 +372,13 @@ def _medicine_rows(search=None, category=None, name=None):
 	return rows
 
 
+def _needs_expiry(kind, has_expiry_date):
+	"""Medicines always have an expiry date. A consumable (gloves, gauze) may have none."""
+	return kind == "medicine" or bool(has_expiry_date)
+
+
 def _batches(medicine=None):
-	"""Batches with stock in this center's store, earliest expiry first."""
+	"""Batches with stock in this center's store, earliest expiry first, then those without a date."""
 	stock = centers.batch_stock(_warehouse(), medicine)
 	if not stock:
 		return []
@@ -335,7 +390,7 @@ def _batches(medicine=None):
 	)
 	for r in rows:
 		r.qty = stock[r.name]
-	return rows
+	return sorted(rows, key=lambda r: r.expiry_date is None)  # MariaDB puts the empty dates first
 
 
 def _with_status(row):
@@ -365,7 +420,7 @@ def medicines(
 	status: str | None = None,
 	expiry_before: str | None = None,
 ):
-	"""Medicine list with stock, minimum level, nearest expiry and a status."""
+	"""Medicines and consumables (`kind`) with stock, minimum level, nearest expiry and a status."""
 	_require_staff()
 	rows = [_with_status(r) for r in _medicine_rows(search, category)]
 	if status and status != "all":
@@ -380,7 +435,7 @@ def medicines(
 
 @frappe.whitelist()
 def medicine(code: str):
-	"""One medicine with its batches and latest movements."""
+	"""One medicine or consumable with its batches and latest movements."""
 	_require_staff()
 	rows = _medicine_rows(name=code)
 	if not rows:
@@ -396,14 +451,15 @@ def medicine(code: str):
 
 @frappe.whitelist(methods=["POST"])
 @_writes(admin=False)
-def add_category(name: str):
-	"""Add a medicine category (a group under "Medicine"). An existing one is returned as it is."""
+def add_category(name: str, kind: str = "medicine"):
+	"""Add a category of medicines or of consumables. An existing one of that kind is returned as it is."""
+	_check_kind(kind)
 	name = " ".join((name or "").split())
 	if not name:
 		frappe.throw(_("Please enter the name of the category"))
 	if len(name) > 70:
 		frappe.throw(_("The category name is too long"))
-	for existing in _medicine_groups():
+	for existing in _groups(kind):
 		if existing.lower() == name.lower():
 			return {"name": existing, "created": False}
 	if frappe.db.exists("Item Group", name):
@@ -412,7 +468,7 @@ def add_category(name: str):
 		{
 			"doctype": "Item Group",
 			"item_group_name": name,
-			"parent_item_group": "Medicine",
+			"parent_item_group": KINDS[kind],
 			"is_group": 0,
 		}
 	).insert(ignore_permissions=True)
@@ -422,13 +478,13 @@ def add_category(name: str):
 @frappe.whitelist(methods=["POST"])
 @_writes(admin=True)
 def delete_category(name: str):
-	"""Remove a medicine category that no medicine uses any more (administrators only)."""
-	if name == "Medicine" or name not in _medicine_groups():
+	"""Remove a category that nothing in the catalogue uses any more (administrators only)."""
+	if name in KINDS.values() or name not in _kind_by_group():
 		frappe.throw(_("Category not found"), frappe.DoesNotExistError)
 	used = frappe.db.count("Item", {"item_group": name})
 	if used:
 		frappe.throw(
-			_("{0} medicine(s) still use the category {1}. Move them to another category first.").format(
+			_("{0} product(s) still use the category {1}. Move them to another category first.").format(
 				used, name
 			)
 		)
@@ -458,16 +514,21 @@ def save_medicine(
 	expiry: str | None = None,
 	lot: str | int | None = None,
 	client_id: str | None = None,
+	kind: str = "medicine",
 ):
-	"""Create a medicine, or update one when `code` is given. Optionally receives its first stock."""
+	"""Create a medicine or a consumable, or update one when `code` is given. Optionally receives its first stock."""
 	_require_staff()
 	if not code and (done := _existing("Item", client_id)):
 		return {"code": done}
 	name = (name or "").strip()
 	if not name:
 		frappe.throw(_("Please enter the medicine name"))
-	if category not in _medicine_groups():
-		frappe.throw(_("Please choose a medicine category"))
+	if category not in _groups(_check_kind(kind)):
+		frappe.throw(
+			_("Please choose a medicine category")
+			if kind == "medicine"
+			else _("Please choose a consumable category")
+		)
 	wh = _warehouse()
 	reorder = [
 		{
@@ -480,20 +541,22 @@ def save_medicine(
 
 	restored = False
 	if not code:
-		existing = frappe.db.get_value("Item", name, ["name", "disabled"]) or frappe.db.get_value(
-			"Item", {"item_name": name}, ["name", "disabled"]
-		)
+		existing = _product_named(name)
 		if existing and not existing[1]:
 			frappe.throw(
 				_("{0} already exists. Open it and use Add Stock instead.").format(name),
 				frappe.DuplicateEntryError,
 			)
 		if existing:  # removed earlier (see delete_medicine): bring it back with the new details
-			frappe.db.set_value("Item", existing[0], "disabled", 0)
 			code, restored = existing[0], True
 
 	if code:
 		item = frappe.get_doc("Item", code)
+		# the two kinds follow different rules (expiry date, prescriptions): an item keeps the one it was made with
+		if _kind_by_group().get(item.item_group) != kind:
+			frappe.throw(
+				_("{0} is already used for another kind of product. Choose another name.").format(name)
+			)
 		item.update(
 			{
 				"item_name": name,
@@ -503,12 +566,15 @@ def save_medicine(
 				"custom_location": location,
 			}
 		)
+		if restored:
+			item.disabled = 0
 		# the catalogue is shared: only this center's minimum level changes
 		others = [r for r in item.reorder_levels if r.warehouse != wh]
 		item.set("reorder_levels", others + (reorder if flt(minimum) else []))
 		item.flags.ignore_permissions = True
 		item.save()
-		health.sync_medication(item.name)
+		if kind == "medicine":
+			health.sync_medication(item.name)
 		out = {"code": item.name}
 		if restored and flt(qty) > 0:
 			out["stock_entry"] = add_stock(item.name, qty, price, date, expiry, lot)["stock_entry"]
@@ -518,7 +584,8 @@ def save_medicine(
 		{
 			"doctype": "Item",
 			"custom_client_id": client_id,
-			"item_code": name,
+			# a laboratory test or a treatment type may already have an Item of that name
+			"item_code": name if not frappe.db.exists("Item", name) else f"{name} ({kind})",
 			"item_name": name,
 			"item_group": category,
 			"stock_uom": unit,
@@ -529,8 +596,8 @@ def save_medicine(
 			"has_batch_no": 1,
 			"create_new_batch": 1,
 			"batch_number_series": "BATCH-.#####",
-			"has_expiry_date": 1,
-			"shelf_life_in_days": 730,
+			"has_expiry_date": int(_needs_expiry(kind, 0)),
+			"shelf_life_in_days": 730 if _needs_expiry(kind, 0) else 0,
 			"custom_dosage_form": form,
 			"custom_strength": strength,
 			"custom_location": location,
@@ -538,7 +605,10 @@ def save_medicine(
 		}
 	)
 	item.insert(ignore_permissions=True)
-	health.sync_medication(item.name)  # the same medicine in Frappe Health
+	if kind == "medicine":
+		health.sync_medication(
+			item.name
+		)  # the same medicine in Frappe Health; consumables are not prescribed
 	out = {"code": item.name}
 	if flt(qty) > 0:
 		out["stock_entry"] = add_stock(item.name, qty, price, date, expiry, lot)["stock_entry"]
@@ -574,7 +644,13 @@ def delete_medicine(code: str):
 		or frappe.db.exists("Stock Entry Detail", {"item_code": code})
 		or frappe.db.exists("Material Request Item", {"item_code": code})
 		or frappe.db.exists("Batch", {"item": code})
-		or (health.has_health() and frappe.db.exists("Clinical Procedure Item", {"item_code": code}))
+		or (
+			health.has_health()
+			and (
+				frappe.db.exists("Clinical Procedure Item", {"item_code": code})
+				or frappe.db.exists("Drug Prescription", {"drug_code": code})
+			)
+		)
 	)
 	if used:
 		frappe.db.set_value("Item", code, "disabled", 1)
@@ -606,27 +682,31 @@ def add_stock(
 	lot: str | int | None = None,
 	client_id: str | None = None,
 ):
-	"""Record a delivery: one batch with its expiry date, added to the Medical Store."""
+	"""Record a delivery of a medicine or a consumable: one batch, added to the Medical Store."""
 	_require_staff()
 	if done := _existing("Stock Entry", client_id):
 		return {"stock_entry": done, "duplicate": True}
 	qty, date = flt(qty), getdate(date or nowdate())
 	if qty <= 0:
 		frappe.throw(_("Quantity must be more than 0"))
-	if not expiry:
+	item = frappe.db.get_value("Item", medicine, ["item_group", "has_expiry_date"], as_dict=True)
+	kind = item and _kind_by_group().get(item.item_group)
+	if not kind:  # also refuses items of the site that are not part of the medical store
+		frappe.throw(_("Product not found"))
+	if not expiry and _needs_expiry(kind, item.has_expiry_date):
 		frappe.throw(_("Please enter the expiry date"))
-	expiry = getdate(expiry)
-	if expiry <= date:
+	expiry = getdate(expiry) if expiry else None
+	if expiry and expiry <= date:
 		frappe.throw(_("The expiry date must be after the date received"))
-	if not frappe.db.exists("Item", medicine):
-		frappe.throw(_("Medicine not found"))
 
 	lot = (lot or "").strip()
 	batch = None
 	if lot and frappe.db.exists("Batch", lot):
-		item, batch_expiry = frappe.db.get_value("Batch", lot, ["item", "expiry_date"])
-		if item != medicine:
-			frappe.throw(_("Lot number {0} is already used for {1}").format(lot, item))
+		owner, batch_expiry = frappe.db.get_value("Batch", lot, ["item", "expiry_date"])
+		if owner != medicine:
+			frappe.throw(_("Lot number {0} is already used for {1}").format(lot, owner))
+		if expiry and not batch_expiry:
+			frappe.throw(_("Lot number {0} already exists without an expiry date").format(lot))
 		if batch_expiry and getdate(batch_expiry) != expiry:
 			frappe.throw(
 				_("Lot number {0} already exists with expiry date {1}").format(
@@ -774,7 +854,7 @@ def request_stock(
 	_require_staff()
 	if not name and (done := _existing("Material Request", client_id)):
 		return {"request": done, "duplicate": True}
-	lines = _request_lines(medicine, qty, items)
+	lines = _request_lines(medicine, qty, items, name)
 	if urgency not in URGENCY_DAYS:
 		urgency = "Routine"
 	if needed_by and getdate(needed_by) < getdate(nowdate()):
@@ -848,13 +928,21 @@ def number_existing_requests():
 		)
 
 
-def _request_lines(medicine, qty, items):
+def _request_lines(medicine, qty, items, name=None):
 	lines = frappe.parse_json(items) if items else [{"medicine": medicine, "qty": qty}]
+	# a request made in the Desk may hold other items: they can stay when it is changed
+	kept = (
+		set(frappe.get_all("Material Request Item", filters={"parent": name}, pluck="item_code"))
+		if name
+		else set()
+	)
 	seen = set()
 	for line in lines:
 		code = line.get("medicine")
 		if not code:
 			frappe.throw(_("Please choose a medicine on every row."))
+		if code not in kept and not _in_store(code):
+			frappe.throw(_("Product not found"))
 		if flt(line.get("qty")) <= 0:
 			frappe.throw(_("Quantity must be more than 0"))
 		if code in seen:
@@ -945,7 +1033,7 @@ def requests(status: str | None = None, limit: int | str = 100):
 		where mr.material_request_type = 'Purchase' and mr.custom_health_center = %(center)s
 		order by mr.creation desc limit %(limit)s
 		""",
-		{"limit": cint(limit), "center": centers.name()},
+		{"limit": _limit(limit), "center": centers.name()},
 		as_dict=True,
 	)
 	lines = _request_items([r.name for r in rows])
@@ -991,7 +1079,7 @@ def _movements(medicine=None, from_date=None, to_date=None, kind=None, limit=200
 	# Optional filters are passed as NULL when unused, so the query text never changes.
 	values = {
 		"wh": _warehouse(),
-		"limit": cint(limit),
+		"limit": _limit(limit),
 		"medicine": medicine or None,
 		"from_date": from_date or None,
 		"to_date": to_date or None,
@@ -1063,7 +1151,7 @@ def expiring(days: int | str = EXPIRY_WARNING_DAYS):
 	"""Batches with stock in this center that expire within `days` days, and those already expired."""
 	_require_staff()
 	until = getdate(add_days(nowdate(), cint(days)))
-	groups = set(_medicine_groups())
+	groups = _kind_by_group()
 	items = {}
 	rows = []
 	for b in _batches():
@@ -1148,9 +1236,9 @@ def _expiry_buckets():
 	"""Units on this center's shelf by time left before expiry."""
 	today = getdate()
 	buckets = {"expired": 0, "30": 0, "90": 0, "180": 0, "365": 0, "later": 0}
-	medicines = set(_medicine_items())
+	items = set(_stock_items())
 	for b in _batches():
-		if not b.expiry_date or b.item not in medicines:
+		if not b.expiry_date or b.item not in items:
 			continue
 		days = (getdate(b.expiry_date) - today).days
 		key = (
@@ -1170,9 +1258,9 @@ def _expiry_buckets():
 	return buckets
 
 
-def _medicine_items():
+def _stock_items():
 	return frappe.get_all(
-		"Item", filters={"item_group": ["in", _medicine_groups() or [""]], "disabled": 0}, pluck="name"
+		"Item", filters={"item_group": ["in", list(_kind_by_group()) or [""]], "disabled": 0}, pluck="name"
 	) or [""]
 
 
