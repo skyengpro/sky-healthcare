@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1 to 6 are built. Phase 7 is started: the Give out page and the offline copy no longer lower the stock, but there is no screen to approve yet, so Phase 6 must not be deployed without Phase 7. Phase 8 has the server tests of the built phases |
+| Status | Phases 1 to 7 are built. Phases 6 and 7 must be deployed together. Phase 8 has the server tests of the built phases |
 | Date | 2026-12-18 |
 | Branch | `docs/rbac-stock-approval-design`, from `upstream/develop` (`c098f39`) |
 | Builds on | `feat/multi-center` (health centers, network admin space, staff transfers), which must be merged first |
@@ -358,7 +358,7 @@ In `api.py`, section "stock issues". The endpoints:
 Points that go further than the plan above:
 
 - A Clinic Admin may only lower the quantity of someone else's request. Raising it, or changing its reason, and then approving would let one person give out stock alone, against D3 and D10.
-- `decide_issue` takes an optional `seen`, the `modified` time of the request on the administrator's screen. A request changed since then is refused, so nobody approves a quantity they did not read. The Phase 7 screen must send it.
+- `decide_issue` takes an optional `seen`, the `modified` time of the request on the administrator's screen. A request changed since then is refused, so nobody approves a quantity they did not read. The Requests page sends it.
 - The stock leaves on the day of the approval. The day of the request is kept as the request's own date.
 - Expired and valid stock are counted apart, both for what is available and for what already waits. `medicines` and `medicine` return `waiting_out` and `waiting_out_expired`.
 - Purchase and issue requests are refused by each other's endpoints.
@@ -377,6 +377,8 @@ Goal: people see what waits, administrators are told, and the numbers on screen 
 - Notifications: a new issue request reaches the Clinic Admins of its center, through `notify.py`, as new purchase requests do today.
 - Offline: asking works offline (queued with its `client_id`). Approving needs a connection, like approving purchases today. The offline overlay (`frontend/src/offline/pending.js`) no longer lowers the stock for a queued `give_out`. It shows the request as waiting instead.
 - Reports: the movements report lists the Stock Entry once approved, with the requester and the approver. A new filter shows requests by state.
+
+As built: the "Stock out" tab (`components/IssueList.vue`) and its report are shown to those who ask and those who approve, so not to doctors and nurses. Deciding, changing, withdrawing and cancelling all need a connection. In the movements, `by` is the approver and `requested_by` the person who asked. The requester gets no notification of the decision, as for purchases.
 
 Done when the browser tests show the whole journey: a Stock Manager asks offline, it syncs, a Clinic Admin approves, the stock changes, the history names both people.
 
