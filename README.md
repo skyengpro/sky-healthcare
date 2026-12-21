@@ -17,9 +17,9 @@ center sees only its own stock, patients and requests. English and French, works
 | **Medical requests** | two lists. *To order*: anyone in the center asks for medicines and consumables and can change the request until it is approved or rejected; low stock creates requests automatically. *Stock out* (stock managers and clinic administrators): the requests to give stock out, who asked and who decided |
 | **Patients** | register patients; the patient file gathers timeline, consultations, treatments, prescriptions, laboratory tests and vital signs, with a Hospital tab for the stays |
 | **Consultations** | started from a patient file: symptoms, vital signs, observations, diagnosis, prescription, laboratory tests, treatments to do |
-| **Treatments** | recorded from a patient file; the medicines the treatment uses leave the stock; can be cancelled with a reason, the stock goes back |
+| **Treatments** | recorded from a patient file; the medicines the treatment uses leave the stock; a planned one can be cancelled, a done one cannot (the patient received it) |
 | **Treatment types** | the cares you give and the medicines and consumables each one uses |
-| **Laboratory tests** | the list a doctor chooses from in a consultation, shared by every center: add a test (doctors and clinic administrators), delete one (clinic administrators) |
+| **Laboratory tests** | the list a doctor chooses from in a consultation, shared by every center: the clinic administrator adds, renames, prices and deletes the tests; doctors never see the price |
 | **Reports** | movements, expiry, stock levels, stock out requests; download for Excel, print |
 | **Hospital stays** | the **Hospital** tab of the patient file: admit to a free bed after a finished consultation, discharge (the bed becomes free), and for each stay its dates, ward and bed, and day by day the consultations, treatments, prescriptions, laboratory tests and vital signs |
 | **Admin space** (network administrator) | health centers (each with its own store), their wards and beds, the staff (roles, passwords, transfers between centers with their history), and the list of all patients by center |

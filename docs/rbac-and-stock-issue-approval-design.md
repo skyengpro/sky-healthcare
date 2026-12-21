@@ -36,6 +36,8 @@ The work is split into nine phases (0 to 8). Each phase has its own analysis, th
 | D15 | What does the Health Network Admin see of patients? (2026-12-18, after the browser tests) | The list only: name, center and day of registration, to know who is registered where. No phone, date of birth, sex or file, and no search by phone. Every patient endpoint answers 403 |
 | D16 | The Clinic Admin and patient names (D1 and D11) | The "Patient doctors" page shows the name of each patient of the center and their assigned doctor, nothing else, so the Clinic Admin can choose a doctor (D11). It is the one exception to D1 |
 | D17 | Purchase request made by a Clinic Admin (D10) | Decided by a Doctor, a Stock Manager or another Clinic Admin of the center, never by the person who asked |
+| D18 | Cancelling a treatment | Only a planned one. A done treatment was received by the patient and used its medicines: it is never cancelled, so nothing goes back to the stock |
+| D19 | Laboratory tests | Only the Clinic Admin adds, renames, prices and deletes them (shared by every center). The price is Frappe Health's own rate on the Lab Test Template, kept in the default selling price list; no price means not billed. Doctors pick from the list and never see the price; a name that is not in the list is refused |
 
 ## 1. What the system does today
 
@@ -71,7 +73,7 @@ Two consequences shape the whole design:
 |---|---|---|---|
 | Give out stock | `api.give_out` | Damaged, expired, other adjustment. A submitted Material Issue Stock Entry, batches chosen at once (earliest expiry first) | None. `recipient` is free text |
 | Treatment | `health._complete` (from `record_procedure`, `complete_procedure`) | The medicines of the treatment, as a Material Issue Stock Entry with reason "Used in a procedure" | Yes. `custom_recipient` holds the patient's name |
-| Cancel a treatment | `health.cancel_procedure` | Cancels the Stock Entry, the stock goes back | Yes |
+| Cancel a treatment | `health.cancel_procedure` | Nothing: only a planned treatment is cancelled. A done one is refused, the patient has received it (D18) | Yes |
 
 Purchase requests ("medical requests") already have an approval: a Material Request of type `Purchase` stays a draft while pending, `decide_request` submits it on approval or sets `custom_rejected` on rejection. Only `Clinic Admin` may decide.
 
@@ -120,7 +122,7 @@ This is the target of Phases 1 to 3. A capability is one thing a person may do. 
 | `patient.assign`: change the assigned doctor (a doctor only for their own patients). Shows patient names and doctors, nothing else (D16) | ✓ | | | ✓ | |
 | `consultation.write`: diagnosis, prescription, treatments asked | ✓ | | | | |
 | `vitals.write` | ✓ | ✓ | | | |
-| `treatment.record`: record, finish, cancel (moves stock) | ✓ | ✓ | | | |
+| `treatment.record`: record, finish (moves stock), cancel a planned one (D18) | ✓ | ✓ | | | |
 | `stay.manage`: admit, discharge | ✓ | ✓ | | | |
 | `care.counts`: totals without names on the dashboard | ✓ | ✓ | | ✓ | |
 | `stock.read`: medicines, batches, quantities, movements without patient names | ✓ | ✓ | ✓ | ✓ | |
@@ -128,6 +130,7 @@ This is the target of Phases 1 to 3. A capability is one thing a person may do. 
 | `catalogue.edit`: add and edit medicines and categories (all centers) | | | ✓ | ✓ | |
 | `catalogue.delete` | | | | ✓ | |
 | `treatment_type.edit` (all centers) | ✓ | | | ✓ | |
+| `lab_test.edit`: add, rename, price, delete laboratory tests, read their prices (all centers, D19) | | | | ✓ | |
 | `issue.request`: ask to give out stock (D10) | | | ✓ | | |
 | `issue.approve`: approve or reject, never one's own (D3) | | | | ✓ | |
 | `purchase.request`: ask for medicines to be ordered | ✓ | ✓ | ✓ | ✓ | |
