@@ -31,15 +31,6 @@
       </nav>
 
       <div class="p-3">
-        <template v-if="can('stock.receive')">
-        <div v-if="!folded" class="mb-3 rounded-[16px] bg-apo-mist p-4">
-          <p class="font-display text-[17px] leading-snug text-apo-deep">{{ t('A delivery just arrived?') }}</p>
-          <p class="mt-1 text-[12.5px] leading-snug text-ink-mute">{{ t('Record it in a few seconds.') }}</p>
-          <Btn class="mt-3" variant="brand" size="sm" icon="lucide-plus" :label="t('Add stock')" @click="openAddStock()" />
-        </div>
-        <button v-else class="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-apo text-on-apo shadow-card transition hover:bg-apo-deep"
-          :title="t('Add stock')" :aria-label="t('Add stock')" @click="openAddStock()"><span class="lucide-plus size-5" /></button>
-        </template>
         <Dropdown :options="userMenu" side="top" align="start">
           <template #default>
             <button class="flex w-full items-center gap-3 rounded-[12px] p-2 text-left transition hover:bg-paper" :class="folded && 'justify-center'">
@@ -173,7 +164,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useMediaQuery } from '@vueuse/core'
 import { Dropdown, Popover } from 'frappe-ui'
 import Logo from './Logo.vue'
-import Btn from './Btn.vue'
 import Initials from './Initials.vue'
 import AlertSummary from './AlertSummary.vue'
 import MedicineDialog from './MedicineDialog.vue'
@@ -191,8 +181,8 @@ import { net } from '@/api'
 import { alerts, alertCount, loadAlerts } from '@/alerts'
 import { lang, setLanguage, t } from '@/i18n'
 import { isDark, setTheme } from '@/theme'
-import { can, session, confirmLogout } from '@/session'
-import { ui, openAddStock, openPatient } from '@/ui'
+import { session, confirmLogout } from '@/session'
+import { ui, openPatient } from '@/ui'
 import { morePages, sections, tabs } from '@/nav'
 
 // desktop remembers its own choice; tablets start as an icon rail so the page keeps its room

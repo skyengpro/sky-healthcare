@@ -781,32 +781,24 @@ def complete_procedure(name: str, date: str | None = None):
 @frappe.whitelist(methods=["POST"])
 @_writes("treatment.record")
 def cancel_procedure(name: str, reason: str | None = None):
-	"""Cancel a procedure (doctors and nurses).
+	"""Cancel a planned procedure (doctors and nurses). Nothing left the stock yet.
 
-	A planned one is simply cancelled. A completed one needs a reason: its stock movement is cancelled
-	too, so the medicines go back into the same batches. The original movement stays in the history,
-	marked as cancelled, and the procedure stays in the patient's file as cancelled.
+	A completed procedure is never cancelled: the patient has received the care and used its medicines.
 	"""
 	_require_health()
 	centers.check("Clinical Procedure", name, "Treatment")
 	cp = frappe.get_doc("Clinical Procedure", name)
 	if cp.docstatus == 2:
 		return {"name": cp.name, "stock_returned": False}  # already cancelled
-	reason = (reason or "").strip()
-	completed = cp.status == "Completed"
-	if completed and not reason:
-		frappe.throw(_("Please give the reason for cancelling this treatment"))
-	if completed:
-		for se in frappe.get_all(
-			"Stock Entry", filters={"custom_clinical_procedure": cp.name, "docstatus": 1}, pluck="name"
-		):
-			entry = frappe.get_doc("Stock Entry", se)
-			entry.flags.ignore_permissions = True
-			entry.cancel()
+	if cp.status == "Completed":
+		frappe.throw(_("This treatment is done: the patient has received it, it can no longer be cancelled"))
 	cp.flags.ignore_permissions = True
 	cp.cancel()
-	cp.db_set({"custom_cancel_reason": reason, "custom_cancelled_by": _owner()}, update_modified=False)
-	return {"name": cp.name, "stock_returned": completed}
+	cp.db_set(
+		{"custom_cancel_reason": (reason or "").strip(), "custom_cancelled_by": _owner()},
+		update_modified=False,
+	)
+	return {"name": cp.name, "stock_returned": False}
 
 
 # ------------------------------------------------------------------ doctors (Healthcare Practitioner)

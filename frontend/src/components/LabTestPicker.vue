@@ -14,7 +14,7 @@
 
     <!-- the list stays closed until asked for; it keeps no value: each choice becomes a line above -->
     <Combobox v-model:open="open" v-model:query="query" :model-value="null" trigger="button" variant="outline" size="lg" class="w-full"
-      :options="options" :filterable="false" :placeholder="t('Add a laboratory test')" :empty-text="t('No laboratory test found')" @update:model-value="(v) => v && add(v)" />
+      :options="options" :filterable="false" :placeholder="t('Add a laboratory test')" :empty-text="t('Not in the list. Your center manager adds the tests.')" @update:model-value="(v) => v && add(v)" />
   </div>
 </template>
 
@@ -31,17 +31,13 @@ const query = ref('')
 watch(open, () => (query.value = ''))
 
 const plain = (v) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-const typed = computed(() => query.value.trim().replace(/\s+/g, ' '))
-// searched by the name on the screen and by the name in the list, so a translated name never makes a second test
+// searched by the name on the screen and by the name in the list. Only tests of the list: a center manager adds them.
 const named = (n) => [plain(n), plain(t(n))]
-const known = computed(() => [...props.tests, ...props.modelValue.map((x) => x.test)].some((n) => named(n).includes(plain(typed.value))))
 const options = computed(() => {
-  const q = plain(typed.value)
-  const found = props.tests
+  const q = plain(query.value.trim().replace(/\s+/g, ' '))
+  return props.tests
     .filter((n) => !props.modelValue.some((x) => x.test === n) && named(n).some((v) => v.includes(q)))
     .map((n) => ({ label: t(n), value: n }))
-  if (!q || known.value) return found
-  return [...found, { type: 'custom', key: 'new', label: t('Add “{0}”', typed.value), description: t('It joins the list of every center'), icon: 'lucide-plus', condition: () => true, onClick: () => add(typed.value) }]
 })
 
 const add = (name) => emit('update:modelValue', [...props.modelValue, { test: name, note: '' }])

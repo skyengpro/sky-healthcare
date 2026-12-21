@@ -14,6 +14,7 @@ class TestLabTests(IntegrationTestCase):
 		lab.create_tests()
 		cls.staff = make_staff(center=make_center())
 		cls.outsider = make_staff(center=make_center())
+		cls.manager = make_staff(role="Clinic Admin", center=make_center())
 
 	def setUp(self):
 		self.patient = run_as(self.staff, make_patient)
@@ -56,9 +57,16 @@ class TestLabTests(IntegrationTestCase):
 		self.save([], name=name, notes="x")
 		self.assertEqual(self.read(name).lab_tests, [])
 
-	def test_a_new_name_joins_the_list_but_not_the_stock(self):
+	def test_a_name_not_in_the_list_is_refused(self):
 		new = unique("ZZ Test")
-		self.save([{"test": f"  {new} "}], finish=1)
+		with self.assertRaisesRegex(frappe.ValidationError, "not in the list"):
+			self.save([{"test": new}], finish=1)
+		self.assertFalse(frappe.db.exists(lab.DOCTYPE, new))
+
+	def test_a_listed_test_is_not_in_the_stock(self):
+		new = unique("ZZ Test")
+		run_as(self.manager, lab.add_lab_test, name=new)
+		self.save([{"test": new}], finish=1)
 		self.assertEqual(self.listed(used=True)[0], (new, 1))  # asked for in this center
 		self.assertNotIn(new, [r.name for r in run_as(self.staff, api.medicines)])
 
@@ -71,7 +79,7 @@ class TestLabTests(IntegrationTestCase):
 			unit="Box",
 			kind="consumable",
 		)["code"]
-		self.save([{"test": code}], finish=1)
+		run_as(self.manager, lab.add_lab_test, name=code)
 		self.assertEqual(frappe.db.get_value(lab.DOCTYPE, code, "item"), f"{code} (lab test)")
 
 	def test_the_note_is_stored_escaped_and_read_as_typed(self):
@@ -104,18 +112,17 @@ class TestLabTests(IntegrationTestCase):
 			run_as("Guest", lab.lab_tests)
 
 	def test_adding_and_deleting(self):
-		admin = make_staff(role="Clinic Admin", center=make_center())
 		name = unique("ZZ Listed")
-		self.assertTrue(run_as(self.staff, lab.add_lab_test, name=name)["created"])
+		self.assertTrue(run_as(self.manager, lab.add_lab_test, name=name)["created"])
 		self.assertEqual(
-			run_as(self.staff, lab.add_lab_test, name=f" {name.upper()} "), {"name": name, "created": False}
+			run_as(self.manager, lab.add_lab_test, name=f" {name.upper()} "), {"name": name, "created": False}
 		)
 		draft = self.save([{"test": name}], notes="x")
 		done = self.save([{"test": name}], finish=1)
 		with self.assertRaises(frappe.PermissionError):
 			run_as(self.staff, lab.delete_lab_test, name=name)
 
-		run_as(admin, lab.delete_lab_test, name=name)
+		run_as(self.manager, lab.delete_lab_test, name=name)
 		self.assertNotIn(name, self.listed())
 		lab.create_tests()  # a migration
 		self.assertNotIn(name, self.listed())
@@ -124,13 +131,64 @@ class TestLabTests(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "deleted from the list"):
 			self.save([{"test": name}])
 
-		self.assertTrue(run_as(self.staff, lab.add_lab_test, name=name)["created"])
+		self.assertTrue(run_as(self.manager, lab.add_lab_test, name=name)["created"])
 		self.assertIn(name, self.listed())
+
+	def priced(self, name):
+		return {r["name"]: r["price"] for r in run_as(self.manager, lab.lab_tests)}.get(name)
+
+	def selling_price(self, name):
+		item = frappe.db.get_value(lab.DOCTYPE, name, "item")
+		return frappe.get_all(
+			"Item Price",
+			filters={"item_code": item, "selling": 1},
+			pluck="price_list_rate",
+			order_by="valid_from desc",
+		)
+
+	def test_the_price_is_frappe_healths_rate(self):
+		name = unique("ZZ Priced")
+		run_as(self.manager, lab.add_lab_test, name=name, price=4000)
+		self.assertEqual(self.priced(name), 4000)
+		self.assertEqual(frappe.db.get_value(lab.DOCTYPE, name, "is_billable"), 1)
+		self.assertEqual(self.selling_price(name), [4000])
+		run_as(self.manager, lab.update_lab_test, name=name, price=4500)
+		self.assertEqual((self.priced(name), self.selling_price(name)), (4500, [4500]))
+		run_as(self.manager, lab.update_lab_test, name=name, price="")  # no longer charged
+		self.assertEqual((self.priced(name), frappe.db.get_value(lab.DOCTYPE, name, "is_billable")), (0, 0))
+		self.save([{"test": name}], finish=1)  # still asked for
+		for bad in (-1, "abc", 10**10):
+			with self.subTest(bad), self.assertRaises(frappe.ValidationError):
+				run_as(self.manager, lab.update_lab_test, name=name, price=bad)
+
+	def test_a_doctor_never_sees_the_price(self):
+		name = unique("ZZ Priced")
+		run_as(self.manager, lab.add_lab_test, name=name, price=3000)
+		row = next(r for r in run_as(self.staff, lab.lab_tests) if r["name"] == name)
+		self.assertEqual(set(row), {"name", "used"})
+
+	def test_renaming_keeps_what_was_asked(self):
+		old, new = unique("ZZ Old"), unique("ZZ New")
+		run_as(self.manager, lab.add_lab_test, name=old, price=1000)
+		done = self.save([{"test": old}], finish=1)
+		self.assertEqual(
+			run_as(self.manager, lab.update_lab_test, name=old, new_name=f" {new} ", price=1000),
+			{"name": new},
+		)
+		self.assertEqual([x.test for x in self.read(done).lab_tests], [new])
+		self.assertEqual([x.test for x in run_as(self.staff, lab.requested, patient=self.patient)], [new])
+		self.assertIn(new, self.listed())
+		self.assertNotIn(old, self.listed())
+		other = unique("ZZ Other")
+		run_as(self.manager, lab.add_lab_test, name=other)
+		with self.assertRaisesRegex(frappe.ValidationError, "already in the list"):
+			run_as(self.manager, lab.update_lab_test, name=new, new_name=other, price=1000)
+		with self.assertRaises(frappe.DoesNotExistError):
+			run_as(self.manager, lab.update_lab_test, name=unique("ZZ Missing"), price=1)
 
 	def test_the_list_refuses_bad_names(self):
 		for name in ("  ", "<i>x</i>", "x" * 101):
 			with self.subTest(name), self.assertRaises(frappe.ValidationError):
-				run_as(self.staff, lab.add_lab_test, name=name)
-		admin = make_staff(role="Clinic Admin", center=make_center())
+				run_as(self.manager, lab.add_lab_test, name=name)
 		with self.assertRaises(frappe.DoesNotExistError):
-			run_as(admin, lab.delete_lab_test, name=unique("ZZ Missing"))
+			run_as(self.manager, lab.delete_lab_test, name=unique("ZZ Missing"))
