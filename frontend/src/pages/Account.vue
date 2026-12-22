@@ -44,8 +44,8 @@
 
     <Panel class="mb-4" :title="t('Change password')" padded>
       <form class="space-y-4" @submit.prevent="changePassword">
-        <FormControl v-model="pw.old" type="password" :label="t('Current password')" size="lg" variant="outline" autocomplete="current-password" />
-        <FormControl v-model="pw.new" type="password" :label="t('New password')" size="lg" variant="outline" autocomplete="new-password"
+        <PasswordField v-model="pw.old" :label="t('Current password')" size="lg" variant="outline" autocomplete="current-password" />
+        <PasswordField v-model="pw.new" :label="t('New password')" size="lg" variant="outline" autocomplete="new-password"
           :description="t('At least 8 characters, with letters and numbers.')" />
         <p v-if="pwError" class="flex items-center gap-2 rounded-[12px] bg-alert-soft px-3.5 py-2.5 text-[13px] text-alert">
           <span class="lucide-circle-alert size-4 shrink-0" />{{ pwError }}
@@ -83,6 +83,7 @@ import { computed, reactive, ref } from 'vue'
 import { FormControl, toast } from 'frappe-ui'
 import Initials from '@/components/Initials.vue'
 import Btn from '@/components/Btn.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import Panel from '@/components/Panel.vue'
 import Logo from '@/components/Logo.vue'

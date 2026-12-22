@@ -14,10 +14,10 @@ A person works in one center with one or more of the first four roles, and the r
 
 | Role | Access in the app |
 |---|---|
-| `Clinic Doctor` | Patients and their care: registers patients, writes consultations, records vital signs and treatments, admits and discharges, adds treatment types and laboratory tests. Edits only the patients assigned to them, and may hand those over to another doctor |
+| `Clinic Doctor` | Patients and their care: registers patients, writes consultations, records vital signs and treatments, admits and discharges, adds treatment types, asks for laboratory tests of the list. Edits only the patients assigned to them, and may hand those over to another doctor |
 | `Clinic Nurse` | Patients and their care: registers patients, records vital signs and treatments, admits and discharges. Does not write consultations or edit a patient |
 | `Clinic Stock Manager` | Receives stock, edits the medicine list, asks to give stock out. No patient data |
-| `Clinic Admin` | Approves or rejects the requests of their center, never their own; cancels an approved stock out; edits the medicine list, treatment types and laboratory tests; the only one who deletes medicines, categories and laboratory tests; chooses the doctor of a patient, seeing only the patient's name for that. No patient files |
+| `Clinic Admin` | Approves or rejects the requests of their center, never their own; cancels an approved stock out; edits the medicine list and treatment types; the only one who adds, edits, prices and deletes laboratory tests, and who deletes medicines and categories; chooses the doctor of a patient, seeing only the patient's name for that. No patient files |
 | `Health Network Admin` | The admin space only: health centers, their wards and beds, the people who work in them, and a read-only list of every center's patients (name, center, registration date). No patient details or files, stock or requests |
 
 Everyone in a center sees its medicines, stock and reports and can ask for medicines to be ordered. Only doctors and nurses see in the stock history who was treated. The full table is in [rbac-and-stock-issue-approval-design.md](rbac-and-stock-issue-approval-design.md#3-roles-and-capabilities); the code is `sky_healthcare/rbac.py`.
@@ -121,8 +121,9 @@ An item keeps its kind: it can change category only within it.
 
 In a consultation a doctor can ask for laboratory tests, each with an instruction (for example "fasting"). They are separate from treatments and use nothing from the stock.
 
-- **The list.** Each test is a Lab Test Template of Frappe Health, shared by every center. The install and each migration add the missing tests of a starting list (malaria, blood count, glucose, urinalysis and others). A name typed in a consultation that is not in the list joins it, for every center.
-- **Adding and deleting.** The **Laboratory tests** page, under Care, lists them. A `Clinic Doctor` or a `Clinic Admin` can add one; only a `Clinic Admin` can delete one. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
+- **The list.** Each test is a Lab Test Template of Frappe Health, shared by every center. The install and each migration add the missing tests of a starting list (malaria, blood count, glucose, urinalysis and others). A doctor only picks from the list: a name that is not in it is refused.
+- **Adding, editing and deleting.** The **Laboratory tests** page, under Care, lists them. Only a `Clinic Admin` adds, renames, prices or deletes a test. Renaming is Frappe's rename: the tests already asked follow the new name.
+- **The price.** It is the `Rate` of the Lab Test Template: with a price, Frappe Health marks the test billable and keeps the rate in the default selling price list; with none, it is not billed. Only the `Clinic Admin` sees it, never the doctor who asks for the test. Deleting sets `Disabled` on the Lab Test Template: the test leaves the list of every center, stays in the files where it was asked, and does not come back at the next migration. Adding the same name again restores it.
 - **The order.** Finishing the consultation creates one Service Request per test. They are listed in the **Laboratory tests** tab of the patient file. After that they cannot be changed in the app.
 - **Results** are not recorded in the app.
 

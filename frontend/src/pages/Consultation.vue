@@ -276,7 +276,7 @@ function vitalRows(v) {
 
 async function loadLists() {
   const [doc, tpl, lab, sym, dia] = await Promise.all([get(H('practitioners')), get(H('procedure_templates')),
-    get('sky_healthcare.lab.lab_tests').catch(() => []), // missing from the offline copy: a test can still be typed
+    get('sky_healthcare.lab.lab_tests').catch(() => []), // missing from the offline copy: no test to pick
     get(H('suggestions'), { kind: 'symptoms' }), get(H('suggestions'), { kind: 'diagnoses' })])
   doctors.value = doc
   templates.value = tpl

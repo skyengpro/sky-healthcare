@@ -314,8 +314,12 @@ export function overlay(method, params, data, outbox) {
       let rows = data
       for (const i of items) {
         const same = (r) => r.name.toLowerCase() === String(i.data.name).trim().toLowerCase()
-        if (short(i.method) === 'delete_lab_test') rows = rows.filter((r) => !same(r))
-        else if (short(i.method) === 'add_lab_test' && !rows.some(same)) rows = [...rows, { name: i.data.name, used: 0, pending: true }]
+        const m = short(i.method)
+        if (m === 'delete_lab_test') rows = rows.filter((r) => !same(r))
+        else if (m === 'add_lab_test' && !rows.some(same)) rows = [...rows, { name: i.data.name, used: 0, price: Number(i.data.price) || 0, pending: true }]
+        else if (m === 'update_lab_test') {
+          rows = rows.map((r) => (same(r) ? { ...r, name: i.data.new_name || r.name, price: Number(i.data.price) || 0, pending: true } : r))
+        }
       }
       return rows
     }

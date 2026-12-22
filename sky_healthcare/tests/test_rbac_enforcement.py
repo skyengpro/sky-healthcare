@@ -169,13 +169,22 @@ class TestPatientAssignment(RoleCase):
 
 
 class TestLabTestAccess(RoleCase):
-	def test_doctors_and_the_admin_add_tests_and_only_the_admin_deletes(self):
-		for user in (self.nurse, self.stock):
+	def test_only_the_center_manager_adds_edits_and_deletes_tests(self):
+		for user in (self.doctor, self.nurse, self.stock):
 			self.refused(user, lab.add_lab_test, name=unique("ZZ Test"))
 		name = unique("ZZ Test")
-		run_as(self.doctor, lab.add_lab_test, name=name)
-		self.refused(self.doctor, lab.delete_lab_test, name=name)
+		run_as(self.admin, lab.add_lab_test, name=name, price=1500)
+		for user in (self.doctor, self.nurse, self.stock):
+			self.refused(user, lab.update_lab_test, name=name, price=1)
+			self.refused(user, lab.delete_lab_test, name=name)
 		run_as(self.admin, lab.delete_lab_test, name=name)
+
+	def test_only_the_center_manager_reads_the_prices(self):
+		run_as(self.admin, lab.add_lab_test, name=unique("ZZ Priced"), price=2500)
+		self.assertTrue(all("price" in r for r in run_as(self.admin, lab.lab_tests)))
+		for user in (self.doctor, self.nurse, self.stock):
+			with self.subTest(user=user):
+				self.assertFalse(any("price" in r for r in run_as(user, lab.lab_tests)))
 
 	def test_the_tests_of_a_patient_are_for_doctors_and_nurses(self):
 		patient = self.patient_by(self.nurse)

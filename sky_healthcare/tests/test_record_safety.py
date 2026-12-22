@@ -98,8 +98,8 @@ class TestRecordSafety(IntegrationTestCase):
 		with self.assertRaisesRegex(frappe.ValidationError, "already recorded"):
 			health.record_procedure(**record)
 		self.assertEqual(api.medicine(medicine).stock, 8)
-		health.cancel_procedure(first, reason="wrong patient")
-		health.record_procedure(**record)
+		with self.assertRaisesRegex(frappe.ValidationError, "can no longer be cancelled"):
+			health.cancel_procedure(first, reason="wrong patient")  # the patient has received it
 		self.assertEqual(api.medicine(medicine).stock, 8)
 
 	def test_a_product_may_share_the_name_of_a_test_or_a_treatment(self):

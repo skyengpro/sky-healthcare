@@ -39,6 +39,7 @@ CAPABILITIES = {
 	"catalogue.edit": frozenset({STOCK_MANAGER, CLINIC_ADMIN}),
 	"catalogue.delete": frozenset({CLINIC_ADMIN}),
 	"treatment_type.edit": frozenset({DOCTOR, CLINIC_ADMIN}),
+	"lab_test.edit": frozenset({CLINIC_ADMIN}),  # add, rename, price and delete laboratory tests
 	"issue.request": frozenset({STOCK_MANAGER}),
 	"issue.approve": frozenset({CLINIC_ADMIN}),  # never one's own request
 	# medical (purchase) requests

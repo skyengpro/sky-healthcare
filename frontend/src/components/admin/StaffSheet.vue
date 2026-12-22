@@ -34,7 +34,7 @@
           <p class="mt-1 text-[12.5px] text-ink-soft">{{ t('This role gives authority over the new center. Confirm it, or remove the role.') }}</p>
         </div>
       </div>
-      <FormControl v-model="form.password" type="password" size="lg" variant="outline" :required="!person"
+      <PasswordField v-model="form.password" autocomplete="new-password" size="lg" variant="outline" :required="!person"
         :label="person ? t('New password (leave empty to keep)') : t('Password')"
         :description="t('At least 8 characters, with letters and numbers. Share it with the person privately.')" />
       <FormControl v-if="person" v-model="form.enabled" type="checkbox" :label="t('Can log in')" />
@@ -73,6 +73,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { FormControl, toast } from 'frappe-ui'
 import Sheet from '@/components/Sheet.vue'
 import Btn from '@/components/Btn.vue'
+import PasswordField from '@/components/PasswordField.vue'
 import { get, post } from '@/api'
 import { N, needsManagerConfirm, roleLabel, roleText } from '@/admin'
 import { date } from '@/format'
